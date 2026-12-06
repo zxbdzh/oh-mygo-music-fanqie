@@ -43,10 +43,9 @@ function client() {
 }
 
 // 番茄对匿名设备的限流表现为 HTTP 200 + 空 body（解析失败 code=-1）。
-// 遇到时丢掉档案换一台设备重试一次，这是线上最常见的故障。
+// 只认这一种：403/429 可能是别的拒绝，清掉设备档案反而会换掉可用设备。
 function isThrottled(err) {
-  return err && (err.code === -1 || err.code === 403 || err.code === 429) &&
-    /JSON|HTTP 403|HTTP 429|空/.test(String(err.message));
+  return Boolean(err) && err.code === -1 && /响应不是 JSON|空响应/.test(String(err.message));
 }
 
 async function withClient(fn) {
@@ -85,13 +84,20 @@ function parseEpisodeId(id) {
   return { bookId: text.slice(0, at), itemId: text.slice(at + 1) };
 }
 
+// 中文朗读约 4.5 字/秒；目录接口没有时长，先给列表一个估算值，
+// 真正播放时以 playinfo 的 video_duration 为准。
+function estimateDuration(chapter) {
+  const words = Number(chapter.wordNumber) || 0;
+  return words > 0 ? Math.round((words / 4.5) * 1000) : 0;
+}
+
 function toEpisode(bookId, chapter, show) {
   return {
     id: episodeId(bookId, chapter.itemId),
     name: chapter.title || `第 ${chapter.index + 1} 章`,
     showId: String(bookId),
     description: '',
-    duration: 0, // 播放时才由 playinfo 补齐，列表先用 0
+    duration: estimateDuration(chapter),
     artists: show.publisher ? [{ name: show.publisher }] : [],
     album: { name: show.name },
   };
@@ -108,9 +114,14 @@ export async function search({ query, kind, offset }) {
   return { shows, more: result.books.length >= 20 };
 }
 
-export async function suggest() {
-  // 番茄的联想接口参数未核实，先不猜；返回空数组不会影响搜索。
-  return [];
+export async function suggest({ query }) {
+  if (!query) return [];
+  const data = await withClient((c) =>
+    c.get('/reading/bookapi/search/suggest/v1/', [['query', String(query)]]),
+  );
+  // 接口同时给 query_result（纯词）和 query_result_v2（带图），优先用简单的。
+  const list = data && (data.query_result || (data.query_result_v2 || []).map((item) => item && item.name));
+  return Array.isArray(list) ? list.filter(Boolean).slice(0, 10) : [];
 }
 
 export async function home() {
@@ -167,11 +178,12 @@ function cachePath(bookId, itemId, tone) {
 }
 
 function fileURL(path) {
+  // Windows 是 C:/...，POSIX 是 /Users/...；统一拼成 file:/// 开头。
   return 'file:///' + path.replace(/^\/+/, '');
 }
 
-// playinfo 的 video_model 是 JSON 字符串；video_list 在实测里是
-// { video_1: {...} }，也兼容数组形态。
+// playinfo 的 video_model 是 JSON 字符串。实测 video_list 是 {video_1:{...}}，
+// playerapi 同类接口是数组，两种形态都接，取第一档。
 function pickVariant(data) {
   const rows = Array.isArray(data) ? data : data && data.video_model_datas;
   if (!Array.isArray(rows) || rows.length === 0) {

@@ -10124,7 +10124,7 @@ function client() {
   return current;
 }
 function isThrottled(err2) {
-  return err2 && (err2.code === -1 || err2.code === 403 || err2.code === 429) && /JSON|HTTP 403|HTTP 429|空/.test(String(err2.message));
+  return Boolean(err2) && err2.code === -1 && /响应不是 JSON|空响应/.test(String(err2.message));
 }
 async function withClient(fn) {
   try {
@@ -10155,14 +10155,17 @@ function parseEpisodeId(id) {
   if (at <= 0) throw failure("unavailable", "\u65E0\u6CD5\u8BC6\u522B\u7684\u7AE0\u8282 id\uFF1A" + text2);
   return { bookId: text2.slice(0, at), itemId: text2.slice(at + 1) };
 }
+function estimateDuration(chapter) {
+  const words = Number(chapter.wordNumber) || 0;
+  return words > 0 ? Math.round(words / 4.5 * 1e3) : 0;
+}
 function toEpisode(bookId, chapter, show2) {
   return {
     id: episodeId(bookId, chapter.itemId),
     name: chapter.title || `\u7B2C ${chapter.index + 1} \u7AE0`,
     showId: String(bookId),
     description: "",
-    duration: 0,
-    // 播放时才由 playinfo 补齐，列表先用 0
+    duration: estimateDuration(chapter),
     artists: show2.publisher ? [{ name: show2.publisher }] : [],
     album: { name: show2.name }
   };
@@ -10175,8 +10178,13 @@ async function search({ query, kind, offset }) {
   const shows2 = result.books.map(toShow);
   return { shows: shows2, more: result.books.length >= 20 };
 }
-async function suggest() {
-  return [];
+async function suggest({ query }) {
+  if (!query) return [];
+  const data = await withClient(
+    (c) => c.get("/reading/bookapi/search/suggest/v1/", [["query", String(query)]])
+  );
+  const list = data && (data.query_result || (data.query_result_v2 || []).map((item) => item && item.name));
+  return Array.isArray(list) ? list.filter(Boolean).slice(0, 10) : [];
 }
 async function home() {
   return browse({ page: "home" });

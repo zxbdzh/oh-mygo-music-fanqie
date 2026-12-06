@@ -92,8 +92,8 @@ const CATALOG_BODY = {
   data: {
     book_info: { book_id: '9001', book_name: '测试有声书', author: '作者甲' },
     item_data_list: [
-      { item_id: '8001', title: '第一章' },
-      { item_id: '8002', title: '第二章' },
+      { item_id: '8001', title: '第一章', chapter_word_number: 900 },
+      { item_id: '8002', title: '第二章', chapter_word_number: 450 },
     ],
   },
 };
@@ -115,6 +115,7 @@ function playinfoBody() {
 }
 
 async function load(host, fetchImpl, tag = Math.random()) {
+  // 每个用例用不同 query 重新 import，避开模块内的 client 单例与设备档案。
   globalThis.host = host;
   globalThis.fetch = fetchImpl;
   return import(`${PLUGIN}?case=${tag}`);
@@ -143,7 +144,18 @@ test('show pages chapters and encodes episode ids', async () => {
   assert.equal(page.show.name, '测试有声书');
   assert.equal(page.episodes.length, 2);
   assert.equal(page.episodes[0].id, '9001-8001');
+  // 目录没有时长，按 4.5 字/秒估算。
+  assert.equal(page.episodes[0].duration, 200000);
   assert.equal(page.more, false);
+});
+
+test('suggest returns the service word list', async () => {
+  const host = makeHost();
+  const plugin = await load(
+    host,
+    makeFetch({ 'suggest/v1': () => json({ code: 0, data: { query_result: ['番茄畅听', '番茄面馆'] } }) }),
+  );
+  assert.deepEqual(await plugin.suggest({ query: 'fanqie' }), ['番茄畅听', '番茄面馆']);
 });
 
 test('stream spawns the decryptor and answers a file URL', async () => {
