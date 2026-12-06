@@ -4,19 +4,35 @@
 
 ## 状态
 
-**v0.1 骨架**：插件清单、导出接口、解密器 CLI 契约已就位；接口签名与解密尚未实现（调用会返回 `NOT_READY` / `NOT_IMPLEMENTED`）。
+**v0.1**：搜索、书详情与完整目录、播放（playinfo → 解密器 → `file://`）、官方逐句字幕已打通，并在真实 mygo 宿主里验证过。书架、登录、写接口（喜欢/订阅）留给 v0.2。
 
 ## 目录
 
 ```
-plugin.json                     插件清单（id fanqie-novel，四页签）
-index.js                        插件主体（单文件，按 设备/请求/映射/导出 分段）
+plugin.json                     插件清单（id fanqie-novel）
+index.js                        构建产物，由 src/ 打包生成（勿直接改）
+src/index.js                    插件主体：设备、映射、导出
+src/vendor/openfanqie/          签名与设备注册（MIT）
+src/shims/                      moejs 缺失的 node:crypto / node:zlib 替身
+build.mjs                       esbuild 打包脚本
+test/plugin.test.mjs            假 host 下的导出层测试
 scripts/install-decryptor.ps1   从 GitHub Release 下载并校验解密器
 scripts/decryptor-sha256.txt    解密器二进制校验和
 docs/REQUIREMENTS-v1.md         需求共识（24 条决策）
+docs/specs/                     v0.1 规格
 docs/adr/                       架构决策记录
 docs/agents/                    Agent 技能配置
 GLOSSARY.md                     领域术语
+```
+
+## 构建
+
+宿主只加载单文件 ESM，而签名依赖 Buffer / SHA-512 / AES-CBC，因此需要打包：
+
+```bash
+npm install
+npm run build     # 生成根目录 index.js
+npm test          # 假 host 导出层测试
 ```
 
 ## 安装解密器
@@ -29,25 +45,25 @@ pwsh -File scripts/install-decryptor.ps1 -Version 0.1.0
 
 产物落在 `bin/fanqie-audio.exe`（Windows）或 `bin/fanqie-audio`。校验和见 `scripts/decryptor-sha256.txt`，每次发布同步更新。
 
-## 安装
-
-把整个仓库文件夹放进 mygo 的插件目录（侧栏 Plugins → + → Show Plugins Folder），或在插件列表里从 GitHub 安装。
-
 ## 解密器契约
 
+插件先请求 playinfo，再把选中的音频档位从 stdin 交给解密器：
+
 ```
-fanqie-audio --book <bookId> --item <itemId> [--tone <toneId>] --out <file.m4a> [--lrc <file.lrc>]
-fanqie-audio --probe --book <bookId> --item <itemId>
+fanqie-audio --out <file.m4a> [--if-exists]   < 输入 JSON
+fanqie-audio --probe                          < 输入 JSON
+fanqie-audio --version
 ```
 
-成功 `exit 0` + `{"ok":true,"path":"...","duration":951.0,"bytes":5953516}`；失败非 0 + `{"ok":false,"code":"...","message":"..."}`。
+输入 JSON：`{"url","spade_a","key_seed","kid","duration","size"}`。
+成功 `exit 0` + `{"ok":true,"path":"...","duration":519.0,"bytes":3306709}`；失败非 0 + `{"ok":false,"code":"...","message":"..."}`。
 
 ## 路线图
 
 | 里程碑 | 内容 |
 |---|---|
-| M1 | 设备注册 + 七个签名头，`search` / `show` / `catalog` 打通 |
-| M2 | 解密器：playinfo → spade → CENC → m4a，`stream` 可播 |
-| M3 | 字幕（`speech/text` → LRC）、音色抽屉、本地进度 |
-| M4 | 定时关闭、下载当前章、设置页诊断 |
+| M1 ✅ | 设备注册 + 七个签名头，`search` / `show` / `catalog` 打通 |
+| M2 ✅ | 解密器：playinfo → spade → CENC → m4a，`stream` 可播 |
+| M3 ✅ | 字幕（`speech/text` → LRC） |
+| M4 | 音色抽屉、本地进度、定时关闭、设置页诊断 |
 | v0.2 | 登录（`host.webSignIn`）+ 书架/喜欢/进度同步 |
