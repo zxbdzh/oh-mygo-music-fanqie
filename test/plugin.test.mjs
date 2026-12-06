@@ -173,10 +173,11 @@ test('stream spawns the decryptor and answers a file URL', async () => {
     return handle;
   };
   const result = await plugin.stream({ id: '9001-8001' });
-  assert.equal(result.url, 'file:///C:/plugin/data/audio/9001/8001.0.m4a');
+  assert.equal(result.url, 'file:///C:/plugin/data/audio/9001/8001.0.lc.m4a');
   assert.equal(result.type, 'm4a');
   assert.equal(result.size, 4321);
   assert.equal(host.spawned.at(-1).args.includes('--if-exists'), true);
+  assert.equal(host.spawned.at(-1).args.includes('--transcode'), true);
 });
 
 test('stream surfaces a decryptor failure with its code', async () => {

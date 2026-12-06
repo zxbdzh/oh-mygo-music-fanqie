@@ -173,8 +173,9 @@ function toneSetting() {
 }
 
 function cachePath(bookId, itemId, tone) {
-  // 用正斜杠拼，宿主在 Windows 上也认。
-  return `${host.dataDir}/audio/${bookId}/${itemId}.${tone}.m4a`.replace(/\\/g, '/');
+  // 用正斜杠拼，宿主在 Windows 上也认。`.lc` 区分转码版：
+  // 早期落盘的 HE-AAC 文件宿主解不了，不能被 --if-exists 命中。
+  return `${host.dataDir}/audio/${bookId}/${itemId}.${tone}.lc.m4a`.replace(/\\/g, '/');
 }
 
 function fileURL(path) {
@@ -222,7 +223,7 @@ async function audioInfo(bookId, itemId, tone) {
 
 async function runDecryptor(info, out) {
   const program = host.platform === 'win32' ? 'bin/fanqie-audio.exe' : 'bin/fanqie-audio';
-  const proc = host.spawn(program, ['--out', out, '--if-exists']);
+  const proc = host.spawn(program, ['--out', out, '--if-exists', '--transcode']);
   const stop = () => {
     // 进程正常退出后再 kill 在 Windows 上会报 Access denied；失败路径才需要。
     try {

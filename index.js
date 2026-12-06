@@ -10228,7 +10228,7 @@ function toneSetting() {
   return value && value !== "auto" ? value : "0";
 }
 function cachePath(bookId, itemId, tone) {
-  return `${host.dataDir}/audio/${bookId}/${itemId}.${tone}.m4a`.replace(/\\/g, "/");
+  return `${host.dataDir}/audio/${bookId}/${itemId}.${tone}.lc.m4a`.replace(/\\/g, "/");
 }
 function fileURL(path) {
   return "file:///" + path.replace(/^\/+/, "");
@@ -10269,7 +10269,7 @@ async function audioInfo(bookId, itemId, tone) {
 }
 async function runDecryptor(info, out) {
   const program = host.platform === "win32" ? "bin/fanqie-audio.exe" : "bin/fanqie-audio";
-  const proc = host.spawn(program, ["--out", out, "--if-exists"]);
+  const proc = host.spawn(program, ["--out", out, "--if-exists", "--transcode"]);
   const stop = () => {
     try {
       proc.kill();

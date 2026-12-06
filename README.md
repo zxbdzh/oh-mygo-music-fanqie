@@ -45,6 +45,8 @@ pwsh -File scripts/install-decryptor.ps1 -Version 0.1.0
 
 产物落在 `bin/fanqie-audio.exe`（Windows）或 `bin/fanqie-audio`。校验和见 `scripts/decryptor-sha256.txt`，每次发布同步更新。
 
+播放还需要 **ffmpeg 在 PATH 中**：番茄的音频是 HE-AAC v2，mygo 的解码器只解 AAC-LC，解密器会在解密后转码（64k AAC-LC）。没有 ffmpeg 时播放会报「播放需要 ffmpeg」。
+
 ## 解密器契约
 
 插件先请求 playinfo，再把选中的音频档位从 stdin 交给解密器：
