@@ -1,0 +1,215 @@
+// 插件导出层测试：假 host + 固定上游响应，只断言外部可观察的行为。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+
+const PLUGIN = new URL('../index.js', import.meta.url).href;
+
+function makeHost(overrides = {}) {
+  const store = new Map();
+  const spawned = [];
+  const host = {
+    platform: 'win32',
+    arch: 'x64',
+    dir: 'C:/plugin',
+    dataDir: 'C:/plugin/data',
+    storage: {
+      get: (k) => store.get(k) || '',
+      set: (k, v) => store.set(k, v),
+      remove: (k) => store.delete(k),
+      keys: () => [...store.keys()],
+    },
+    crypto: {
+      randomHex: () => randomBytes(32).toString('hex'),
+      md5: (s) => randomBytes(16).toString('hex'),
+    },
+    setting: () => '',
+    spawn(program, args) {
+      const calls = { program, args, input: '', killed: false };
+      spawned.push(calls);
+      return {
+        write: (s) => (calls.input += s),
+        closeStdin: () => {},
+        kill: () => (calls.killed = true),
+        errorOutput: () => calls.error || '',
+        readLine: async () => calls.output ?? null,
+      };
+    },
+    spawned,
+    ...overrides,
+  };
+  return host;
+}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+// 注册接口走 POST，其余按路径分发；未命中的请求直接失败，避免测试偷偷联网。
+function makeFetch(routes) {
+  return async (url, init = {}) => {
+    const text = String(url);
+    if (text.includes('/service/2/device_register/')) {
+      return json({ device_id_str: '1001', install_id_str: '2002' });
+    }
+    for (const [needle, answer] of Object.entries(routes)) {
+      if (text.includes(needle)) return answer(text, init);
+    }
+    throw new Error('unexpected fetch: ' + text);
+  };
+}
+
+const SEARCH_BODY = {
+  code: 0,
+  data: {
+    search_tabs: [
+      {
+        tab_type: 2,
+        data: [
+          {
+            book_data: [
+              {
+                book_id: '9001',
+                book_name: '测试有声书',
+                author: '作者甲',
+                abstract: '一段简介',
+                thumb_url: 'https://img.example/cover.jpg',
+                tts_status: '1',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+};
+
+const CATALOG_BODY = {
+  code: 0,
+  data: {
+    book_info: { book_id: '9001', book_name: '测试有声书', author: '作者甲' },
+    item_data_list: [
+      { item_id: '8001', title: '第一章' },
+      { item_id: '8002', title: '第二章' },
+    ],
+  },
+};
+
+function playinfoBody() {
+  const model = {
+    video_duration: 600,
+    key_seed: 'c2VlZA==',
+    video_list: {
+      video_1: {
+        main_url: 'https://cdn.example/audio.m4a',
+        spade_a: 'spade',
+        kid: 'kid-1',
+        size: 1234,
+      },
+    },
+  };
+  return { code: 0, data: [{ video_model: JSON.stringify(model) }] };
+}
+
+async function load(host, fetchImpl, tag = Math.random()) {
+  globalThis.host = host;
+  globalThis.fetch = fetchImpl;
+  return import(`${PLUGIN}?case=${tag}`);
+}
+
+test('search maps audio books into shows', async () => {
+  const host = makeHost();
+  const plugin = await load(host, makeFetch({ '/search/tab/v': () => json(SEARCH_BODY) }));
+  const result = await plugin.search({ query: '测试', kind: 'shows', offset: 0 });
+  assert.equal(result.shows.length, 1);
+  assert.deepEqual(
+    {
+      id: result.shows[0].id,
+      name: result.shows[0].name,
+      publisher: result.shows[0].publisher,
+    },
+    { id: '9001', name: '测试有声书', publisher: '作者甲' },
+  );
+  assert.equal(host.storage.get('fanqie.device').includes('1001'), true);
+});
+
+test('show pages chapters and encodes episode ids', async () => {
+  const host = makeHost();
+  const plugin = await load(host, makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
+  const page = await plugin.show({ id: '9001', offset: 0 });
+  assert.equal(page.show.name, '测试有声书');
+  assert.equal(page.episodes.length, 2);
+  assert.equal(page.episodes[0].id, '9001-8001');
+  assert.equal(page.more, false);
+});
+
+test('stream spawns the decryptor and answers a file URL', async () => {
+  const host = makeHost();
+  host.spawned.length = 0;
+  const plugin = await load(
+    host,
+    makeFetch({ '/audio/playinfo/': () => json(playinfoBody()) }),
+  );
+  // spawn 的返回由 makeHost 的 readLine 提供，这里覆写成本地需要的结果。
+  const original = host.spawn;
+  host.spawn = (program, args) => {
+    const handle = original(program, args);
+    handle.readLine = async () => JSON.stringify({ ok: true, bytes: 4321 });
+    return handle;
+  };
+  const result = await plugin.stream({ id: '9001-8001' });
+  assert.equal(result.url, 'file:///C:/plugin/data/audio/9001/8001.0.m4a');
+  assert.equal(result.type, 'm4a');
+  assert.equal(result.size, 4321);
+  assert.equal(host.spawned.at(-1).args.includes('--if-exists'), true);
+});
+
+test('stream surfaces a decryptor failure with its code', async () => {
+  const host = makeHost();
+  const plugin = await load(
+    host,
+    makeFetch({ '/audio/playinfo/': () => json(playinfoBody()) }),
+  );
+  host.spawn = () => ({
+    write() {},
+    closeStdin() {},
+    kill() {},
+    errorOutput: () => 'boom',
+    readLine: async () => JSON.stringify({ ok: false, code: 'DOWNLOAD', message: '下载失败' }),
+  });
+  await assert.rejects(plugin.stream({ id: '9001-8001' }), (err) => {
+    assert.equal(err.code, 'DOWNLOAD');
+    return true;
+  });
+});
+
+test('lyrics turns speech_text into LRC', async () => {
+  const host = makeHost();
+  const speech = {
+    code: 0,
+    data: { speech_text: '[2310,0]<2310,0,0>第一句\n[61230,0]<61230,0,0>第二句' },
+  };
+  const plugin = await load(host, makeFetch({ 'speech/text/v1': () => json(speech) }));
+  const result = await plugin.lyrics({ id: '9001-8001' });
+  assert.equal(result.lrc, '[00:02.31]第一句\n[01:01.23]第二句');
+});
+
+test('a throttled empty body retries with a fresh device', async () => {
+  const host = makeHost();
+  let calls = 0;
+  const plugin = await load(host, async (url) => {
+    const text = String(url);
+    if (text.includes('/service/2/device_register/')) {
+      calls++;
+      return json({ device_id_str: String(1000 + calls), install_id_str: String(2000 + calls) });
+    }
+    if (calls === 1) return new Response('', { status: 200 }); // 第一次：被限流的空 body
+    return json(SEARCH_BODY);
+  });
+  const result = await plugin.search({ query: '测试', kind: 'shows', offset: 0 });
+  assert.equal(result.shows.length, 1);
+  assert.equal(calls, 2);
+});
