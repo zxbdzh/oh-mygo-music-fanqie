@@ -9,24 +9,25 @@
 ## 目录
 
 ```
-plugin.json                  插件清单（id fanqie-novel，四页签）
-index.js                     插件主体（单文件，按 设备/请求/映射/导出 分段）
-decryptor/                   Go 解密器（专有，仅二进制分发）
-  cmd/fanqie-audio/main.go   CLI 入口：参数解析 + 单行 JSON 结果
-scripts/build.ps1            交叉编译 win-x64 / mac-arm64 / linux-x64
-docs/REQUIREMENTS-v1.md      需求共识（24 条决策）
-docs/adr/                    架构决策记录
-GLOSSARY.md                  领域术语
+plugin.json                     插件清单（id fanqie-novel，四页签）
+index.js                        插件主体（单文件，按 设备/请求/映射/导出 分段）
+scripts/install-decryptor.ps1   从 GitHub Release 下载并校验解密器
+scripts/decryptor-sha256.txt    解密器二进制校验和
+docs/REQUIREMENTS-v1.md         需求共识（24 条决策）
+docs/adr/                       架构决策记录
+docs/agents/                    Agent 技能配置
+GLOSSARY.md                     领域术语
 ```
 
-## 构建
+## 安装解密器
+
+解密器是专有二进制，源码不在本仓库（ADR-0001）。从 GitHub Release 下载并校验 sha256：
 
 ```powershell
-pwsh -File scripts/build.ps1                       # 默认三平台
-pwsh -File scripts/build.ps1 -Platforms win-x64    # 只出一个
+pwsh -File scripts/install-decryptor.ps1 -Version 0.1.0
 ```
 
-产物在 `bin/`，把目标平台的文件复制为 `bin/fanqie-audio.exe`（Windows）或 `bin/fanqie-audio`。
+产物落在 `bin/fanqie-audio.exe`（Windows）或 `bin/fanqie-audio`。校验和见 `scripts/decryptor-sha256.txt`，每次发布同步更新。
 
 ## 安装
 

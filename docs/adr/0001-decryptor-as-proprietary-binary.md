@@ -24,3 +24,7 @@
 - 用户无法自查解密失败原因，诊断区必须给出解密器版本、退出码、stderr 末行。
 - 跨平台要自己产出 win-x64 / mac-arm64 / linux-x64 三份二进制并维护校验和。
 - 仓库与二进制版本必须严格对齐，插件记录所需的解密器最低版本。
+
+## 实施记录
+
+- 2026-12-06：解密器源码与交叉编译脚本已移出公开仓库（含 Git 历史），本地保留并由 `.gitignore` 排除；仓库改为 `scripts/install-decryptor.ps1` 下载 Release 二进制，并以 `scripts/decryptor-sha256.txt` 校验。

@@ -1,1 +1,5 @@
 bin/
+
+# 专有解密器源码：仅本地保留，不入公开仓库（ADR-0001）
+decryptor/
+scripts/build.ps1
