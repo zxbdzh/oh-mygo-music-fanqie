@@ -3,3 +3,9 @@ bin/
 # 专有解密器源码：仅本地保留，不入公开仓库（ADR-0001）
 decryptor/
 scripts/build.ps1
+
+# archify 设计图产物（本地预览用）
+.archify/
+
+# npm 依赖
+node_modules/
