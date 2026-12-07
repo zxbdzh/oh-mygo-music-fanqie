@@ -352,7 +352,7 @@ function audioChapterFor(chapters, textChapter, readProgress) {
 }
 
 // 官方全量进度映射成可播放条目：数据源不止书架，书名、章节标题和时长从目录补。
-// 我的听书页需要把失败显示出来，所以这里不吞错误，首页的 remoteContinue 再兜底。
+// 我的听书/历史记录页需要把失败显示出来，所以这里不吞错误，首页的 remoteContinue 再兜底。
 async function progressTracks() {
   const rows = await recentProgress();
   return Promise.all(
@@ -363,6 +363,8 @@ async function progressTracks() {
       let showId = bookId;
       let itemId = String(progress.item_id);
       let mappedShare = null;
+      // 进入音频版（映射成功或本身就是音频书）才算「听书」，文字版留在历史记录里。
+      let listen = false;
       try {
         const catalogue = await catalogueOf(bookId);
         book = catalogue.book;
@@ -377,11 +379,13 @@ async function progressTracks() {
             showId = String(audio.book.bookId);
             itemId = String(mapped.chapter.itemId);
             mappedShare = mapped.share;
+            listen = true;
           }
         }
       } catch {
         /* 目录取不到就留空，不影响续播 */
       }
+      if (!listen) listen = Boolean(book && !book.isEbook && book.bookType !== '0');
       // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
       const duration = chapter ? estimateDuration(chapter) : 0;
       // 映射到音频版时用集内比例；留在文字版才按万分比直接换算。
@@ -405,12 +409,13 @@ async function progressTracks() {
         at: Number(progress.read_timestamp) * 1000 || 0,
         // 文字版映射到音频版时记下原书号，合并本地旧记录时用它去重。
         editionOf: showId === bookId ? '' : bookId,
+        listen,
       };
     }),
   );
 }
 
-// 本地和官方各记一份进度，同一本书取更新的那条；首页和我的听书共用。
+// 本地和官方各记一份进度，同一本书取更新的那条；首页、我的听书和历史记录共用。
 function mergeTracks(local, remote) {
   // 远端把文字版映射成音频版后，本地还留着同一本文字版的旧记录，让位给音频版。
   const superseded = new Set(remote.map((track) => String(track.editionOf || '')).filter(Boolean));
@@ -423,7 +428,7 @@ function mergeTracks(local, remote) {
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
 
-// 本地进度映射成条目：我的听书先用它，再与官方进度合并。
+// 本地进度映射成条目：历史记录先用它，再与官方进度合并。
 function continueTracks() {
   const { books, order } = readProgress();
   return order
@@ -594,24 +599,36 @@ export async function browse({ page }) {
       };
     }
   }
-  // 我的听书：官方全量进度为主，本地更新的秒级记录补位；只列进度，不做分页。
-  if (page === 'history') {
+  // 历史记录：官方全量进度为主，本地更新的秒级记录补位，不区分文字版和听书。
+  // 我的听书：同一份数据只留音频版条目（文字版已映射到音频版的也算）。
+  if (page === 'history' || page === 'listen') {
+    const listenOnly = page === 'listen';
+    const title = listenOnly ? '我的听书' : '历史记录';
+    if (listenOnly && !signedIn()) {
+      return { title, sections: [{ empty: '登录番茄后，这里显示听过的听书' }] };
+    }
     let tracks = continueTracks();
     if (signedIn()) {
       try {
-        tracks = mergeTracks(tracks, await progressTracks());
+        const remote = await progressTracks();
+        if (listenOnly) {
+          // 本地记录不带版本信息，用远端同书的听书标记补上，避免本地较新时这条被过滤掉。
+          const listenIds = new Set(remote.filter((track) => track.listen).map((track) => String(track.showId)));
+          tracks = tracks.map((track) => ({ ...track, listen: listenIds.has(String(track.showId)) }));
+        }
+        tracks = mergeTracks(tracks, remote).filter((track) => !listenOnly || track.listen === true);
       } catch (err) {
-        // 远端失败时本地记录照样能看；一条都没有才把原因显示出来。
-        if (tracks.length === 0) {
-          return { title: '我的听书', sections: [{ empty: err.message || '读取听书记录失败' }] };
+        // 远端失败时历史记录还能看本地记录；我的听书只靠远端，直接显示原因。
+        if (listenOnly || tracks.length === 0) {
+          return { title, sections: [{ empty: err.message || `读取${title}失败` }] };
         }
       }
     }
     return {
-      title: '我的听书',
+      title,
       sections: tracks.length
         ? [{ tracks }]
-        : [{ empty: signedIn() ? '还没有听书记录' : '登录番茄后，这里显示全部听书进度' }],
+        : [{ empty: signedIn() ? (listenOnly ? '还没有听书记录' : '还没有收听记录') : '登录番茄后，这里显示全部收听进度' }],
     };
   }
   const sections = [];

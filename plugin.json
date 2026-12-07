@@ -48,6 +48,7 @@
   "navigation": [
     { "builtin": "home" },
     { "title": "我的书架", "page": "shelf", "icon": "book" },
-    { "title": "我的听书", "page": "history", "icon": "calendar" }
+    { "title": "我的听书", "page": "listen", "icon": "podcast" },
+    { "title": "历史记录", "page": "history", "icon": "calendar" }
   ]
 }

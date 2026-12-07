@@ -525,7 +525,7 @@ test('history browse lists every book with progress', async () => {
     }),
   );
   const page = await plugin.browse({ page: 'history' });
-  assert.equal(page.title, '我的听书');
+  assert.equal(page.title, '历史记录');
   const track = page.sections[0].tracks[0];
   assert.equal(track.id, '9001-8002');
   assert.equal(track.name, '第二章');
@@ -592,6 +592,52 @@ test('history splits a text chapter across audio episodes by progress', async ()
   assert.equal(track.id, '7002-9002');
   assert.equal(track.name, '002集 甲');
   assert.equal(track.startAt, 100000);
+});
+
+test('my listening lists audio books only, history keeps every book', async () => {
+  const plainText = {
+    code: 0,
+    data: {
+      book_info: { book_id: '6001', book_name: '纯文字版', book_type: '0', is_ebook: '1' },
+      item_data_list: [{ item_id: '6002', title: '第1章 纯文本', chapter_word_number: 900 }],
+    },
+  };
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/directory/all_items/v': (url) => {
+        const text = String(url);
+        if (text.includes('book_id=6001')) return json(plainText);
+        if (text.includes('book_id=7001')) return json(TEXT_CATALOG);
+        if (text.includes('book_id=7002')) return json(AUDIO_CATALOG);
+        return json(CATALOG_BODY);
+      },
+      '/reader/book/progress': () =>
+        json({
+          code: 0,
+          data: [
+            { book_id: '6001', item_id: '6002', read_progress: 5000, read_timestamp: 1700000000 },
+            { book_id: '7001', item_id: '8001', read_progress: 5000, read_timestamp: 1700000000 },
+            { book_id: '9001', item_id: '8002', read_progress: 5000, read_timestamp: 1700000000 },
+          ],
+        }),
+    }),
+  );
+  const listen = await plugin.browse({ page: 'listen' });
+  assert.equal(listen.title, '我的听书');
+  const listened = listen.sections[0].tracks;
+  // 纯文字版没有音频版可换，不进我的听书；另外两条是音频版（含映射过来的）。
+  assert.equal(listened.length, 2);
+  assert.equal(listened.some((track) => track.showId === '6001'), false);
+  const history = await plugin.browse({ page: 'history' });
+  assert.equal(history.title, '历史记录');
+  assert.equal(history.sections[0].tracks.length, 3);
+});
+
+test('my listening asks to sign in without a cookie', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  const page = await plugin.browse({ page: 'listen' });
+  assert.match(page.sections[0].empty, /登录/);
 });
 
 test('history keeps long audio book ids intact', async () => {
@@ -798,7 +844,7 @@ test('stopped remembers the second and history offers to continue', async () => 
     finished: false,
   });
   const home = await plugin.browse({ page: 'home' });
-  // 首页不再放继续收听大卡，信息都在我的听书页。
+  // 首页不再放继续收听大卡，信息都在历史记录页。
   assert.equal(home.sections.some((section) => section.title === '继续收听'), false);
   const page = await plugin.browse({ page: 'history' });
   const tracks = page.sections[0].tracks;
@@ -980,7 +1026,7 @@ test('history hides a progress entry with no title or book name', async () => {
   });
   const plugin = await load(host, makeFetch({ '/reader/book/progress': () => json({ code: 0, data: [] }) }));
   const page = await plugin.browse({ page: 'history' });
-  assert.equal(page.sections[0].empty, '还没有听书记录');
+  assert.equal(page.sections[0].empty, '还没有收听记录');
 });
 
 test('playing without a show page fills in chapter and book name', async () => {

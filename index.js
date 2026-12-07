@@ -10575,6 +10575,7 @@ async function progressTracks() {
       let showId = bookId;
       let itemId = String(progress2.item_id);
       let mappedShare = null;
+      let listen = false;
       try {
         const catalogue = await catalogueOf(bookId);
         book = catalogue.book;
@@ -10588,10 +10589,12 @@ async function progressTracks() {
             showId = String(audio.book.bookId);
             itemId = String(mapped.chapter.itemId);
             mappedShare = mapped.share;
+            listen = true;
           }
         }
       } catch {
       }
+      if (!listen) listen = Boolean(book && !book.isEbook && book.bookType !== "0");
       const duration = chapter ? estimateDuration(chapter) : 0;
       const startAt = mappedShare === null ? readProgressToPosition(progress2.read_progress, duration) : Math.round(mappedShare * duration);
       return {
@@ -10610,7 +10613,8 @@ async function progressTracks() {
         startAt,
         at: Number(progress2.read_timestamp) * 1e3 || 0,
         // 文字版映射到音频版时记下原书号，合并本地旧记录时用它去重。
-        editionOf: showId === bookId ? "" : bookId
+        editionOf: showId === bookId ? "" : bookId,
+        listen
       };
     })
   );
@@ -10767,20 +10771,30 @@ async function browse({ page }) {
       };
     }
   }
-  if (page === "history") {
+  if (page === "history" || page === "listen") {
+    const listenOnly = page === "listen";
+    const title = listenOnly ? "\u6211\u7684\u542C\u4E66" : "\u5386\u53F2\u8BB0\u5F55";
+    if (listenOnly && !signedIn()) {
+      return { title, sections: [{ empty: "\u767B\u5F55\u756A\u8304\u540E\uFF0C\u8FD9\u91CC\u663E\u793A\u542C\u8FC7\u7684\u542C\u4E66" }] };
+    }
     let tracks = continueTracks();
     if (signedIn()) {
       try {
-        tracks = mergeTracks(tracks, await progressTracks());
+        const remote = await progressTracks();
+        if (listenOnly) {
+          const listenIds = new Set(remote.filter((track) => track.listen).map((track) => String(track.showId)));
+          tracks = tracks.map((track) => ({ ...track, listen: listenIds.has(String(track.showId)) }));
+        }
+        tracks = mergeTracks(tracks, remote).filter((track) => !listenOnly || track.listen === true);
       } catch (err2) {
-        if (tracks.length === 0) {
-          return { title: "\u6211\u7684\u542C\u4E66", sections: [{ empty: err2.message || "\u8BFB\u53D6\u542C\u4E66\u8BB0\u5F55\u5931\u8D25" }] };
+        if (listenOnly || tracks.length === 0) {
+          return { title, sections: [{ empty: err2.message || `\u8BFB\u53D6${title}\u5931\u8D25` }] };
         }
       }
     }
     return {
-      title: "\u6211\u7684\u542C\u4E66",
-      sections: tracks.length ? [{ tracks }] : [{ empty: signedIn() ? "\u8FD8\u6CA1\u6709\u542C\u4E66\u8BB0\u5F55" : "\u767B\u5F55\u756A\u8304\u540E\uFF0C\u8FD9\u91CC\u663E\u793A\u5168\u90E8\u542C\u4E66\u8FDB\u5EA6" }]
+      title,
+      sections: tracks.length ? [{ tracks }] : [{ empty: signedIn() ? listenOnly ? "\u8FD8\u6CA1\u6709\u542C\u4E66\u8BB0\u5F55" : "\u8FD8\u6CA1\u6709\u6536\u542C\u8BB0\u5F55" : "\u767B\u5F55\u756A\u8304\u540E\uFF0C\u8FD9\u91CC\u663E\u793A\u5168\u90E8\u6536\u542C\u8FDB\u5EA6" }]
     };
   }
   const sections = [];
