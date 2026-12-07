@@ -188,7 +188,7 @@ test('show marks the chapter last heard and starts it where it was', async () =>
   const episode = page.episodes.find((item) => item.id === '9001-8001');
   // 900 字 ÷ 4.5 字/秒 = 200 秒，半程即 100 秒。
   assert.equal(episode.startAt, 100000);
-  assert.match(episode.name, /^继续 1:40 ｜ 第一章/);
+  assert.equal(episode.name, '第一章');
   // 没听过的章不带续播点。
   assert.equal(page.episodes.find((item) => item.id === '9001-8002').startAt, undefined);
 });

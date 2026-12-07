@@ -10761,7 +10761,6 @@ async function show({ id, offset }) {
   if (heard) {
     for (const episode of episodes) {
       if (episode.id !== episodeId(bookId, heard.itemId)) continue;
-      if (heard.position > 0) episode.name = `\u7EE7\u7EED ${clockText(heard.position)} \uFF5C ${episode.name}`;
       episode.startAt = heard.position;
     }
   }

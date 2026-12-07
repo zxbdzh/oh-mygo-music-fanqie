@@ -656,8 +656,7 @@ export async function show({ id, offset }) {
   if (heard) {
     for (const episode of episodes) {
       if (episode.id !== episodeId(bookId, heard.itemId)) continue;
-      // 标记放最前面：章节标题较长时右侧会被截断，续播时间要一眼可见。
-      if (heard.position > 0) episode.name = `继续 ${clockText(heard.position)} ｜ ${episode.name}`;
+      // 章节名保持原样：宿主书详情的大按钮直接拿它当续播文案。
       episode.startAt = heard.position;
     }
   }
