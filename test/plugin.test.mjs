@@ -188,9 +188,11 @@ test('show marks the chapter last heard and starts it where it was', async () =>
   const episode = page.episodes.find((item) => item.id === '9001-8001');
   // 900 字 ÷ 4.5 字/秒 = 200 秒，半程即 100 秒。
   assert.equal(episode.startAt, 100000);
+  assert.equal(episode.resume, true);
   assert.equal(episode.name, '第一章');
   // 没听过的章不带续播点。
   assert.equal(page.episodes.find((item) => item.id === '9001-8002').startAt, undefined);
+  assert.equal(page.episodes.find((item) => item.id === '9001-8002').resume, undefined);
 });
 
 test('suggest returns the service word list', async () => {

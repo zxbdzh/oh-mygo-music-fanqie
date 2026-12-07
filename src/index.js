@@ -657,7 +657,9 @@ export async function show({ id, offset }) {
     for (const episode of episodes) {
       if (episode.id !== episodeId(bookId, heard.itemId)) continue;
       // 章节名保持原样：宿主书详情的大按钮直接拿它当续播文案。
+      // 位置为 0 也要标出来，切到新章后按钮才继续显示这一章。
       episode.startAt = heard.position;
+      episode.resume = true;
     }
   }
   // 相关推荐只在首屏取一次，翻目录不再重复请求。

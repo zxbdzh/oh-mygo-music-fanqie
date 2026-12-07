@@ -10762,6 +10762,7 @@ async function show({ id, offset }) {
     for (const episode of episodes) {
       if (episode.id !== episodeId(bookId, heard.itemId)) continue;
       episode.startAt = heard.position;
+      episode.resume = true;
     }
   }
   const related = start === 0 ? await relatedShows(book, bookId) : [];
