@@ -229,27 +229,39 @@ async function remoteContinue() {
   if (!signedIn()) return [];
   try {
     const books = await shelfBooks();
-    return books
+    const rows = books
       .filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== '0')
-      .slice(0, 6)
-      .map((book) => {
+      .slice(0, 6);
+    return Promise.all(
+      rows.map(async (book) => {
+        const itemId = String(book.progress.item_id);
+        // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
+        let duration = 0;
+        try {
+          const chapters = await chaptersOf(String(book.book_id));
+          const chapter = chapters.find((item) => String(item.itemId) === itemId);
+          if (chapter) duration = estimateDuration(chapter);
+        } catch {
+          /* 目录取不到就留空，不影响续播 */
+        }
         // 书架详情里的 title/item_show_title 就是「上次读到的那一章」，
         // progress.index 实测恒为 0，不能再当章序用。
         const chapterTitle = book.item_show_title || book.title;
         const order = Number(book.order || book.real_chapter_order);
         return {
-          id: episodeId(String(book.book_id), String(book.progress.item_id)),
+          id: episodeId(String(book.book_id), itemId),
           name: chapterTitle || (order > 0 ? `第 ${order} 章` : book.book_name || '继续收听'),
           showId: String(book.book_id),
           description: '',
-          duration: 0,
+          duration,
           artists: book.author ? [{ name: book.author }] : [],
           album: { name: book.book_name || '', imageUrl: book.thumb_url || '' },
           // 官方位置是文字偏移，按朗读速度换回秒。
           startAt: readProgressToPosition(book.progress.read_progress),
           at: Number(book.progress.read_timestamp) * 1000 || 0,
         };
-      });
+      }),
+    );
   } catch (err) {
     // 远端进度拿不到时首页照常显示推荐；把原因留在控制台便于排查。
     console.error('fanqie continue failed:', err && err.code, err && err.message);

@@ -10411,22 +10411,33 @@ async function remoteContinue() {
   if (!signedIn()) return [];
   try {
     const books = await shelfBooks();
-    return books.filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== "0").slice(0, 6).map((book) => {
-      const chapterTitle = book.item_show_title || book.title;
-      const order = Number(book.order || book.real_chapter_order);
-      return {
-        id: episodeId(String(book.book_id), String(book.progress.item_id)),
-        name: chapterTitle || (order > 0 ? `\u7B2C ${order} \u7AE0` : book.book_name || "\u7EE7\u7EED\u6536\u542C"),
-        showId: String(book.book_id),
-        description: "",
-        duration: 0,
-        artists: book.author ? [{ name: book.author }] : [],
-        album: { name: book.book_name || "", imageUrl: book.thumb_url || "" },
-        // 官方位置是文字偏移，按朗读速度换回秒。
-        startAt: readProgressToPosition(book.progress.read_progress),
-        at: Number(book.progress.read_timestamp) * 1e3 || 0
-      };
-    });
+    const rows = books.filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== "0").slice(0, 6);
+    return Promise.all(
+      rows.map(async (book) => {
+        const itemId = String(book.progress.item_id);
+        let duration = 0;
+        try {
+          const chapters = await chaptersOf(String(book.book_id));
+          const chapter = chapters.find((item) => String(item.itemId) === itemId);
+          if (chapter) duration = estimateDuration(chapter);
+        } catch {
+        }
+        const chapterTitle = book.item_show_title || book.title;
+        const order = Number(book.order || book.real_chapter_order);
+        return {
+          id: episodeId(String(book.book_id), itemId),
+          name: chapterTitle || (order > 0 ? `\u7B2C ${order} \u7AE0` : book.book_name || "\u7EE7\u7EED\u6536\u542C"),
+          showId: String(book.book_id),
+          description: "",
+          duration,
+          artists: book.author ? [{ name: book.author }] : [],
+          album: { name: book.book_name || "", imageUrl: book.thumb_url || "" },
+          // 官方位置是文字偏移，按朗读速度换回秒。
+          startAt: readProgressToPosition(book.progress.read_progress),
+          at: Number(book.progress.read_timestamp) * 1e3 || 0
+        };
+      })
+    );
   } catch (err2) {
     console.error("fanqie continue failed:", err2 && err2.code, err2 && err2.message);
     return [];

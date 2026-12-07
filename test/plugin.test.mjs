@@ -503,6 +503,7 @@ test('home falls back to the shelf chapter when nothing is local', async () => {
   const plugin = await load(
     signedHost(),
     makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
       '/bookmall/tab/v': () => json(BOOKMALL_BODY),
       '/bookshelf/info': () => json(SHELF_INFO),
       '/bookshelf/multidetail': () => json(SHELF_DETAIL),
@@ -515,6 +516,8 @@ test('home falls back to the shelf chapter when nothing is local', async () => {
   assert.equal(keep.tracks[0].id, '7056-8001');
   assert.equal(keep.tracks[0].name, '第 5 章 雨夜');
   assert.equal(keep.tracks[0].album.name, '听书版遮天');
+  // 官方条目本身没有总长，按目录字数补，列表不再显示 0:00。
+  assert.equal(keep.tracks[0].duration, 200000);
 });
 
 test('a finished chapter moves the listening point to the next one', async () => {
