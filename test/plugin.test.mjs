@@ -254,6 +254,20 @@ const READ_PROGRESS = {
   data: [{ book_id: '7056', item_id: '8001', index: 4, read_timestamp: 1700000000 }],
 };
 
+const SHELF_CATALOG = {
+  code: 0,
+  data: {
+    book_info: { book_id: '7056', book_name: '听书版遮天' },
+    item_data_list: [
+      { item_id: '7901', title: '第一章', chapter_word_number: 900 },
+      { item_id: '7902', title: '第二章', chapter_word_number: 900 },
+      { item_id: '7903', title: '第三章', chapter_word_number: 900 },
+      { item_id: '7904', title: '第四章', chapter_word_number: 900 },
+      { item_id: '8001', title: '第五章', chapter_word_number: 2250 },
+    ],
+  },
+};
+
 function signedHost(overrides = {}) {
   const host = makeHost(overrides);
   host.storage.set('fanqie.web.cookie', WEB_COOKIE);
@@ -349,6 +363,7 @@ test('playlists maps the shelf into a fixed playlist', async () => {
       '/bookshelf/info': () => json(SHELF_INFO),
       '/bookshelf/multidetail': () => json(SHELF_DETAIL),
       '/reader/book/progress': () => json(READ_PROGRESS),
+      '/directory/all_items/v': () => json(SHELF_CATALOG),
     }),
   );
   const lists = await plugin.playlists();
@@ -358,6 +373,9 @@ test('playlists maps the shelf into a fixed playlist', async () => {
   const list = await plugin.playlist({ id: 'fanqie-shelf' });
   assert.equal(list.tracks[0].id, '7056-8001');
   assert.match(list.tracks[0].description, /第 5 章/);
+  assert.equal(list.tracks[0].album.imageUrl, 'https://img.example/shelf.jpg');
+  assert.equal(list.tracks[0].duration, 500000);
+  assert.equal(list.imageUrl, 'https://img.example/shelf.jpg');
 });
 
 test('playlists is empty without a cookie', async () => {

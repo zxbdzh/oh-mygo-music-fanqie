@@ -398,16 +398,26 @@ export async function stopped({ id, heard }) {
 
 const SHELF_PLAYLIST = { id: 'fanqie-shelf', name: '番茄书架', mine: true, fixed: true };
 
-function shelfPlaylistRow(book, itemId, index) {
+// 每本书一条曲目：有进度就接那一章，没有就从第一章开始。
+// 封面放专辑上，时长用目录的字数估算（播放时仍以 playinfo 为准）。
+async function shelfTrack(book) {
+  const bookId = String(book.book_id);
+  const chapters = await chaptersOf(bookId).catch(() => []);
+  const progressItem = book.progress ? String(book.progress.item_id || '') : '';
+  const index =
+    progressItem && progressItem !== '0'
+      ? chapters.findIndex((chapter) => String(chapter.itemId) === progressItem)
+      : -1;
+  const chapter = index >= 0 ? chapters[index] : chapters[0];
+  if (!chapter) return null;
   return {
-    id: `${book.book_id}-${itemId}`,
+    id: `${bookId}-${chapter.itemId}`,
     name: book.book_name || '未知书名',
-    showId: String(book.book_id),
-    description:
-      Number.isFinite(index) && index >= 0 ? `听到第 ${index + 1} 章` : '从第一章开始',
-    duration: 0,
+    showId: bookId,
+    description: index >= 0 ? `听到第 ${index + 1} 章` : '从第一章开始',
+    duration: estimateDuration(chapter),
     artists: [],
-    album: { name: '番茄书架' },
+    album: { name: '番茄书架', imageUrl: book.thumb_url || '' },
   };
 }
 
@@ -420,21 +430,15 @@ export async function playlist({ id }) {
   if (id !== SHELF_PLAYLIST.id) throw failure('unavailable', '没有这个歌单');
   const books = await shelfBooks();
   const rows = [];
-  // 没有进度的书要取目录拿第一章；限并发 4，别把书架一次打满。
+  // 每本书要取目录才知道章节序号和时长；限并发 4，别把书架一次打满。
   for (let i = 0; i < books.length; i += 4) {
     const batch = books.slice(i, i + 4);
-    const tracks = await Promise.all(
-      batch.map(async (book) => {
-        const index = book.progress ? Number(book.progress.index) : NaN;
-        let itemId = book.progress ? String(book.progress.item_id || '') : '';
-        if (!itemId || itemId === '0') {
-          const chapters = await chaptersOf(String(book.book_id)).catch(() => []);
-          itemId = chapters.length ? String(chapters[0].itemId) : '';
-        }
-        return itemId ? shelfPlaylistRow(book, itemId, index) : null;
-      }),
-    );
+    const tracks = await Promise.all(batch.map((book) => shelfTrack(book)));
     rows.push(...tracks.filter(Boolean));
   }
-  return { ...SHELF_PLAYLIST, tracks: rows };
+  return {
+    ...SHELF_PLAYLIST,
+    imageUrl: books.find((book) => book.thumb_url)?.thumb_url || '',
+    tracks: rows,
+  };
 }
