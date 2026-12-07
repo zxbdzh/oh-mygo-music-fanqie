@@ -433,6 +433,7 @@ test('the newer official position wins over the local one', async () => {
   const page = await plugin.browse({ page: 'home' });
   const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
   assert.equal(track.startAt, 200000);
+  assert.equal(track.description, '上次听到 3:20');
 });
 
 test('a newer local position beats an older official one', async () => {
@@ -494,6 +495,8 @@ test('stopped remembers the second and home offers to continue', async () => {
   assert.equal(keep.tracks[0].id, '9001-8001');
   assert.equal(keep.tracks[0].startAt, 120000);
   assert.equal(keep.tracks[0].album.name, '测试有声书');
+  // 列表副标题直接给上次听到的位置。
+  assert.equal(keep.tracks[0].description, '上次听到 2:00');
   // 宿主没给总长时按目录字数估算，列表才不是 0:00。
   assert.equal(keep.tracks[0].duration, 200000);
   assert.equal(keep.tracks[1].id, '7056-8001');
@@ -517,8 +520,7 @@ test('home falls back to the shelf chapter when nothing is local', async () => {
   assert.equal(keep.tracks[0].name, '第 5 章 雨夜');
   assert.equal(keep.tracks[0].album.name, '听书版遮天');
   // 官方条目本身没有总长，按目录字数补，列表不再显示 0:00。
-  assert.equal(keep.tracks[0].duration, 200000);
-});
+  assert.equal(keep.tracks[0].duration, 200000);});
 
 test('a finished chapter moves the listening point to the next one', async () => {
   const plugin = await load(

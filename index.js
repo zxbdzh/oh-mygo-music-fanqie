@@ -10350,6 +10350,17 @@ function positionToReadProgress(position, duration) {
 function readProgressToPosition(readProgress2) {
   return Math.max(0, Math.round((Number(readProgress2) || 0) / CHARS_PER_SEC * 1e3));
 }
+function clockText(ms) {
+  const total = Math.max(0, Math.round((Number(ms) || 0) / 1e3));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor(total % 3600 / 60);
+  const s = total % 60;
+  const two = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+}
+function heardText(position) {
+  return Number(position) > 0 ? `\u4E0A\u6B21\u542C\u5230 ${clockText(position)}` : "";
+}
 function toEpisode(bookId, chapter, show2) {
   return {
     id: episodeId(bookId, chapter.itemId),
@@ -10424,16 +10435,17 @@ async function remoteContinue() {
         }
         const chapterTitle = book.item_show_title || book.title;
         const order = Number(book.order || book.real_chapter_order);
+        const startAt = readProgressToPosition(book.progress.read_progress);
         return {
           id: episodeId(String(book.book_id), itemId),
           name: chapterTitle || (order > 0 ? `\u7B2C ${order} \u7AE0` : book.book_name || "\u7EE7\u7EED\u6536\u542C"),
           showId: String(book.book_id),
-          description: "",
+          description: heardText(startAt),
           duration,
           artists: book.author ? [{ name: book.author }] : [],
           album: { name: book.book_name || "", imageUrl: book.thumb_url || "" },
           // 官方位置是文字偏移，按朗读速度换回秒。
-          startAt: readProgressToPosition(book.progress.read_progress),
+          startAt,
           at: Number(book.progress.read_timestamp) * 1e3 || 0
         };
       })
@@ -10458,6 +10470,7 @@ function continueTracks() {
       artists: entry.bookName ? [{ name: entry.bookName }] : [],
       album: { name: entry.bookName || "", imageUrl: entry.cover || "" },
       startAt: Number(entry.position) || 0,
+      description: heardText(entry.position),
       at: Number(entry.at) || 0
     };
   }).filter(Boolean).slice(0, 6);

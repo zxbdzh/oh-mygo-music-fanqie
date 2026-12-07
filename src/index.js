@@ -147,6 +147,20 @@ function readProgressToPosition(readProgress) {
   return Math.max(0, Math.round(((Number(readProgress) || 0) / CHARS_PER_SEC) * 1000));
 }
 
+// 续播卡副标题用「上次听到 3:52」这种读法，和官方历史卡的显示习惯一致。
+function clockText(ms) {
+  const total = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const two = (n) => String(n).padStart(2, '0');
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
+}
+
+function heardText(position) {
+  return Number(position) > 0 ? `上次听到 ${clockText(position)}` : '';
+}
+
 function toEpisode(bookId, chapter, show) {
   return {
     id: episodeId(bookId, chapter.itemId),
@@ -248,16 +262,17 @@ async function remoteContinue() {
         // progress.index 实测恒为 0，不能再当章序用。
         const chapterTitle = book.item_show_title || book.title;
         const order = Number(book.order || book.real_chapter_order);
+        const startAt = readProgressToPosition(book.progress.read_progress);
         return {
           id: episodeId(String(book.book_id), itemId),
           name: chapterTitle || (order > 0 ? `第 ${order} 章` : book.book_name || '继续收听'),
           showId: String(book.book_id),
-          description: '',
+          description: heardText(startAt),
           duration,
           artists: book.author ? [{ name: book.author }] : [],
           album: { name: book.book_name || '', imageUrl: book.thumb_url || '' },
           // 官方位置是文字偏移，按朗读速度换回秒。
-          startAt: readProgressToPosition(book.progress.read_progress),
+          startAt,
           at: Number(book.progress.read_timestamp) * 1000 || 0,
         };
       }),
@@ -287,6 +302,7 @@ function continueTracks() {
         artists: entry.bookName ? [{ name: entry.bookName }] : [],
         album: { name: entry.bookName || '', imageUrl: entry.cover || '' },
         startAt: Number(entry.position) || 0,
+        description: heardText(entry.position),
         at: Number(entry.at) || 0,
       };
     })
