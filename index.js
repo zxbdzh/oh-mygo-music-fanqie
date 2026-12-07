@@ -10315,6 +10315,18 @@ function shelfShow(book) {
     episodeCount: Number(book.serial_count) || 0
   };
 }
+function showDescription(book) {
+  const stats = [];
+  if (book.score > 0) stats.push(`\u8BC4\u5206 ${book.score}`);
+  if (book.readCountText) stats.push(book.readCountText);
+  if (book.wordCount > 0) stats.push(`${(book.wordCount / 1e4).toFixed(1)} \u4E07\u5B57`);
+  stats.push(book.isFinished ? "\u5DF2\u5B8C\u7ED3" : "\u8FDE\u8F7D\u4E2D");
+  if (book.serialCount > 0) stats.push(`\u5171 ${book.serialCount} \u7AE0`);
+  const lines = [stats.join(" \xB7 ")];
+  if (book.lastChapterTitle) lines.push(`\u6700\u65B0\uFF1A${book.lastChapterTitle}`);
+  if (book.abstract) lines.push(book.abstract);
+  return lines.filter(Boolean).join("\n");
+}
 function episodeId(bookId, itemId) {
   return `${bookId}-${itemId}`;
 }
@@ -10452,6 +10464,22 @@ async function suggest({ query }) {
 async function home() {
   return browse({ page: "home" });
 }
+var DISCOVER_TABS = [
+  { type: 5, title: "\u542C\u4E66" },
+  { type: 11, title: "\u7ECF\u5178" },
+  { type: 12, title: "\u77E5\u8BC6" },
+  { type: 2, title: "\u63A8\u8350" }
+];
+async function discoverSection(tab, { oneRow = false, filters = [] } = {}) {
+  const result = await withClient((c) => c.bookmall({ tabType: tab.type }));
+  return {
+    title: tab.title,
+    shows: result.books.map(toShow),
+    oneRow,
+    morePage: oneRow ? `discover:${tab.type}` : "",
+    filters
+  };
+}
 async function browse({ page }) {
   if (page === "shelf") {
     if (!signedIn()) {
@@ -10470,13 +10498,28 @@ async function browse({ page }) {
       return { title: "\u6211\u7684\u4E66\u67B6", sections: [{ empty: err2.message || "\u8BFB\u53D6\u4E66\u67B6\u5931\u8D25" }] };
     }
   }
-  const result = await withClient((c) => c.bookmall({ tabType: 0 }));
+  if (page === "discover" || page.startsWith("discover:")) {
+    const only = page.includes(":") ? Number(page.split(":")[1]) : NaN;
+    const tabs2 = DISCOVER_TABS.filter((tab) => !only || tab.type === only);
+    const filters = only ? DISCOVER_TABS.map((tab) => ({ title: tab.title, page: `discover:${tab.type}`, active: tab.type === only })) : [];
+    const sections2 = (await Promise.all(
+      tabs2.map((tab) => discoverSection(tab, { filters }).catch(() => null))
+    )).filter((section) => section && section.shows.length > 0);
+    return {
+      title: "\u5206\u7C7B",
+      sections: sections2.length ? sections2 : [{ empty: "\u6682\u65F6\u6CA1\u6709\u62FF\u5230\u4E66\u5355\uFF0C\u7A0D\u540E\u518D\u8BD5" }]
+    };
+  }
   const sections = [];
   const local = continueTracks();
   const seen = new Set(local.map((track) => String(track.showId)));
   const keep = local.concat(await remoteContinue(seen)).slice(0, 6);
   if (keep.length > 0) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks: keep });
-  sections.push({ title: "\u63A8\u8350", shows: result.books.map(toShow) });
+  const tabs = (await Promise.all(
+    DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null))
+  )).filter((section) => section && section.shows.length > 0);
+  if (tabs.length === 0) throw failure2("unavailable", "\u4E66\u57CE\u6682\u65F6\u6CA1\u6709\u8FD4\u56DE\u5185\u5BB9");
+  sections.push(...tabs);
   return {
     title: "\u756A\u8304\u5C0F\u8BF4",
     description: "\u641C\u7D22\u4E66\u540D\u540E\u8FDB\u5165\u8BE6\u60C5\uFF0C\u9009\u4E00\u7AE0\u5373\u53EF\u64AD\u653E",
@@ -10496,7 +10539,7 @@ async function show({ id, offset }) {
     id: bookId,
     name: book.title,
     imageUrl: book.coverUrl || book.coverUrlHd,
-    description: book.abstract,
+    description: showDescription(book),
     publisher: book.author,
     episodeCount: result.chapters.length,
     subscribed: onShelf.has(bookId)
@@ -10509,6 +10552,30 @@ async function show({ id, offset }) {
     more: start + PAGE_SIZE < result.chapters.length
   };
 }
+async function commentsOf({ kind, id, offset }) {
+  if (kind !== "show") return { comments: [], more: false };
+  const start = Math.max(0, Number(offset) || 0);
+  const data = await withClient((c) => c.get("/reading/ugc/novel_comment/book/v1/", [
+    ["book_id", String(id)],
+    ["offset", String(start)],
+    ["count", "20"]
+  ]));
+  const list = Array.isArray(data && data.comment) ? data.comment : [];
+  const comments = list.map((cm) => ({
+    id: String(cm.comment_id || ""),
+    author: cm.user_info && cm.user_info.user_name || "\u8BFB\u8005",
+    avatarUrl: cm.user_info && cm.user_info.user_avatar || "",
+    // 书评正文在 text；content 在部分响应里为空，不能直接用。
+    text: String(cm.text || "").trim(),
+    time: (Number(cm.create_timestamp) || 0) * 1e3,
+    likes: Number(cm.digg_count) || 0
+  })).filter((cm) => cm.id && cm.text);
+  return {
+    comments,
+    total: Number(data.comment_cnt) || comments.length,
+    more: Boolean(data.has_more)
+  };
+}
 function toneSetting() {
   const value = String(host.setting("tone") || "").trim();
   return value && value !== "auto" ? value : "0";
@@ -10519,7 +10586,7 @@ function cachePath(bookId, itemId, tone) {
 function fileURL(path) {
   return "file:///" + path.replace(/^\/+/, "");
 }
-function pickVariant(data) {
+function pickVariant(data, quality) {
   const rows = Array.isArray(data) ? data : data && data.video_model_datas;
   if (!Array.isArray(rows) || rows.length === 0) {
     throw failure2("unavailable", "\u8FD9\u672C\u4E66\u8FD9\u4E00\u7AE0\u6CA1\u6709\u5B98\u65B9\u6717\u8BFB");
@@ -10529,7 +10596,8 @@ function pickVariant(data) {
   if (!raw) throw failure2("unavailable", "\u756A\u8304\u6CA1\u6709\u8FD4\u56DE\u97F3\u9891\u4FE1\u606F");
   const model = typeof raw === "string" ? JSON.parse(raw) : raw;
   const list = model.video_list;
-  const variant = Array.isArray(list) ? list[0] : list && (list.video_1 || Object.values(list)[0]);
+  const variants = (Array.isArray(list) ? list : list ? Object.values(list) : []).filter(Boolean).sort((a, b) => (Number(b.real_bitrate || b.bitrate) || 0) - (Number(a.real_bitrate || a.bitrate) || 0));
+  const variant = quality === "standard" ? variants[variants.length - 1] : variants[0];
   if (!variant) throw failure2("unavailable", "\u756A\u8304\u6CA1\u6709\u8FD4\u56DE\u53EF\u64AD\u653E\u7684\u97F3\u9891\u6863\u4F4D");
   return {
     url: String(variant.main_url || ""),
@@ -10541,7 +10609,7 @@ function pickVariant(data) {
     size: Number(variant.size) || 0
   };
 }
-async function audioInfo(bookId, itemId, tone) {
+async function audioInfo(bookId, itemId, tone, quality) {
   const data = await withClient(
     (c) => c.get(PLAYINFO_PATH, [
       ["book_id", String(bookId)],
@@ -10551,7 +10619,7 @@ async function audioInfo(bookId, itemId, tone) {
       ["is_local_book", "false"]
     ])
   );
-  return pickVariant(data);
+  return pickVariant(data, quality);
 }
 async function runDecryptor(info, out) {
   const program = host.platform === "win32" ? "bin/fanqie-audio.exe" : "bin/fanqie-audio";
@@ -10582,11 +10650,12 @@ async function runDecryptor(info, out) {
     throw err2;
   }
 }
-async function stream({ id }) {
+async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
   const tone = toneSetting();
-  const out = cachePath(bookId, itemId, tone);
-  const info = await audioInfo(bookId, itemId, tone);
+  const q = quality === "standard" || quality === "lossless" ? quality : "high";
+  const out = cachePath(bookId, itemId, `${tone}.${q}`);
+  const info = await audioInfo(bookId, itemId, tone, q);
   const result = await runDecryptor(info, out);
   return {
     url: fileURL(out),
@@ -10677,6 +10746,7 @@ async function stopped({ id, heard, duration, position, finished }) {
 export {
   account,
   browse,
+  commentsOf,
   home,
   lyrics,
   played,

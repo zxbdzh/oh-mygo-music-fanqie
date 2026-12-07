@@ -100,6 +100,20 @@ function shelfShow(book) {
   };
 }
 
+// 章节列表和详情页共用；目录接口的 book_info 带了评分与更新状态。
+function showDescription(book) {
+  const stats = [];
+  if (book.score > 0) stats.push(`评分 ${book.score}`);
+  if (book.readCountText) stats.push(book.readCountText);
+  if (book.wordCount > 0) stats.push(`${(book.wordCount / 10000).toFixed(1)} 万字`);
+  stats.push(book.isFinished ? '已完结' : '连载中');
+  if (book.serialCount > 0) stats.push(`共 ${book.serialCount} 章`);
+  const lines = [stats.join(' · ')];
+  if (book.lastChapterTitle) lines.push(`最新：${book.lastChapterTitle}`);
+  if (book.abstract) lines.push(book.abstract);
+  return lines.filter(Boolean).join('\n');
+}
+
 // 章的 id 需要同时带上书 id：stream/lyrics 只收到一个 id。
 function episodeId(bookId, itemId) {
   return `${bookId}-${itemId}`;
@@ -281,6 +295,26 @@ export async function home() {
   return browse({ page: 'home' });
 }
 
+// 书城的听书相关 tab；短剧/漫画/视频不进这个插件。
+const DISCOVER_TABS = [
+  { type: 5, title: '听书' },
+  { type: 11, title: '经典' },
+  { type: 12, title: '知识' },
+  { type: 2, title: '推荐' },
+];
+
+// 每个 tab 一个区块；首页只露一行，剩余的在「分类」页看全。
+async function discoverSection(tab, { oneRow = false, filters = [] } = {}) {
+  const result = await withClient((c) => c.bookmall({ tabType: tab.type }));
+  return {
+    title: tab.title,
+    shows: result.books.map(toShow),
+    oneRow,
+    morePage: oneRow ? `discover:${tab.type}` : '',
+    filters,
+  };
+}
+
 export async function browse({ page }) {
   if (page === 'shelf') {
     if (!signedIn()) {
@@ -300,14 +334,32 @@ export async function browse({ page }) {
       return { title: '我的书架', sections: [{ empty: err.message || '读取书架失败' }] };
     }
   }
-  const result = await withClient((c) => c.bookmall({ tabType: 0 }));
+  if (page === 'discover' || page.startsWith('discover:')) {
+    const only = page.includes(':') ? Number(page.split(':')[1]) : NaN;
+    const tabs = DISCOVER_TABS.filter((tab) => !only || tab.type === only);
+    // 单 tab 页也保留整排筛选，点一下就能换分类。
+    const filters = only
+      ? DISCOVER_TABS.map((tab) => ({ title: tab.title, page: `discover:${tab.type}`, active: tab.type === only }))
+      : [];
+    const sections = (await Promise.all(
+      tabs.map((tab) => discoverSection(tab, { filters }).catch(() => null)),
+    )).filter((section) => section && section.shows.length > 0);
+    return {
+      title: '分类',
+      sections: sections.length ? sections : [{ empty: '暂时没有拿到书单，稍后再试' }],
+    };
+  }
   const sections = [];
   const local = continueTracks();
   // 本地的按秒续播排前面，再用番茄书架进度补齐；未登录或离线时只显示本地。
   const seen = new Set(local.map((track) => String(track.showId)));
   const keep = local.concat(await remoteContinue(seen)).slice(0, 6);
   if (keep.length > 0) sections.push({ title: '继续收听', tracks: keep });
-  sections.push({ title: '推荐', shows: result.books.map(toShow) });
+  const tabs = (await Promise.all(
+    DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null)),
+  )).filter((section) => section && section.shows.length > 0);
+  if (tabs.length === 0) throw failure('unavailable', '书城暂时没有返回内容');
+  sections.push(...tabs);
   return {
     title: '番茄小说',
     description: '搜索书名后进入详情，选一章即可播放',
@@ -330,7 +382,7 @@ export async function show({ id, offset }) {
     id: bookId,
     name: book.title,
     imageUrl: book.coverUrl || book.coverUrlHd,
-    description: book.abstract,
+    description: showDescription(book),
     publisher: book.author,
     episodeCount: result.chapters.length,
     subscribed: onShelf.has(bookId),
@@ -341,6 +393,34 @@ export async function show({ id, offset }) {
     show: meta,
     episodes: slice.map((ch) => toEpisode(bookId, ch, meta)),
     more: start + PAGE_SIZE < result.chapters.length,
+  };
+}
+
+// ── 书评 ────────────────────────────────────────────────────────────────
+
+// 详情页的「评论」按钮走这里；只接书评（kind=show），章评不单独做。
+export async function commentsOf({ kind, id, offset }) {
+  if (kind !== 'show') return { comments: [], more: false };
+  const start = Math.max(0, Number(offset) || 0);
+  const data = await withClient((c) => c.get('/reading/ugc/novel_comment/book/v1/', [
+    ['book_id', String(id)],
+    ['offset', String(start)],
+    ['count', '20'],
+  ]));
+  const list = Array.isArray(data && data.comment) ? data.comment : [];
+  const comments = list.map((cm) => ({
+    id: String(cm.comment_id || ''),
+    author: (cm.user_info && cm.user_info.user_name) || '读者',
+    avatarUrl: (cm.user_info && cm.user_info.user_avatar) || '',
+    // 书评正文在 text；content 在部分响应里为空，不能直接用。
+    text: String(cm.text || '').trim(),
+    time: (Number(cm.create_timestamp) || 0) * 1000,
+    likes: Number(cm.digg_count) || 0,
+  })).filter((cm) => cm.id && cm.text);
+  return {
+    comments,
+    total: Number(data.comment_cnt) || comments.length,
+    more: Boolean(data.has_more),
   };
 }
 
@@ -363,8 +443,9 @@ function fileURL(path) {
 }
 
 // playinfo 的 video_model 是 JSON 字符串。实测 video_list 是 {video_1:{...}}，
-// playerapi 同类接口是数组，两种形态都接，取第一档。
-function pickVariant(data) {
+// playerapi 同类接口是数组，两种形态都接。番茄通常只给一档，多档时按宿主
+// 的音质偏好选：standard 取最低，high/lossless 取最高。
+function pickVariant(data, quality) {
   const rows = Array.isArray(data) ? data : data && data.video_model_datas;
   if (!Array.isArray(rows) || rows.length === 0) {
     throw failure('unavailable', '这本书这一章没有官方朗读');
@@ -374,7 +455,10 @@ function pickVariant(data) {
   if (!raw) throw failure('unavailable', '番茄没有返回音频信息');
   const model = typeof raw === 'string' ? JSON.parse(raw) : raw;
   const list = model.video_list;
-  const variant = Array.isArray(list) ? list[0] : list && (list.video_1 || Object.values(list)[0]);
+  const variants = (Array.isArray(list) ? list : list ? Object.values(list) : [])
+    .filter(Boolean)
+    .sort((a, b) => (Number(b.real_bitrate || b.bitrate) || 0) - (Number(a.real_bitrate || a.bitrate) || 0));
+  const variant = quality === 'standard' ? variants[variants.length - 1] : variants[0];
   if (!variant) throw failure('unavailable', '番茄没有返回可播放的音频档位');
   return {
     url: String(variant.main_url || ''),
@@ -387,7 +471,7 @@ function pickVariant(data) {
   };
 }
 
-async function audioInfo(bookId, itemId, tone) {
+async function audioInfo(bookId, itemId, tone, quality) {
   const data = await withClient((c) =>
     c.get(PLAYINFO_PATH, [
       ['book_id', String(bookId)],
@@ -397,7 +481,7 @@ async function audioInfo(bookId, itemId, tone) {
       ['is_local_book', 'false'],
     ]),
   );
-  return pickVariant(data);
+  return pickVariant(data, quality);
 }
 
 async function runDecryptor(info, out) {
@@ -432,11 +516,13 @@ async function runDecryptor(info, out) {
   }
 }
 
-export async function stream({ id }) {
+export async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
   const tone = toneSetting();
-  const out = cachePath(bookId, itemId, tone);
-  const info = await audioInfo(bookId, itemId, tone);
+  // 音质进缓存键：宿主切换音质后不能复用上一档的落盘文件。
+  const q = quality === 'standard' || quality === 'lossless' ? quality : 'high';
+  const out = cachePath(bookId, itemId, `${tone}.${q}`);
+  const info = await audioInfo(bookId, itemId, tone, q);
   const result = await runDecryptor(info, out);
   return {
     url: fileURL(out),

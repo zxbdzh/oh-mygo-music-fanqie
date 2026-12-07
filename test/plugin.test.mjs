@@ -90,7 +90,17 @@ const SEARCH_BODY = {
 const CATALOG_BODY = {
   code: 0,
   data: {
-    book_info: { book_id: '9001', book_name: '测试有声书', author: '作者甲' },
+    book_info: {
+      book_id: '9001',
+      book_name: '测试有声书',
+      author: '作者甲',
+      score: '9.1',
+      read_cnt_text: '1.2万人在读',
+      word_number: 456000,
+      serial_count: 120,
+      creation_status: '0',
+      last_chapter_title: '第 120 章 大结局',
+    },
     item_data_list: [
       { item_id: '8001', title: '第一章', chapter_word_number: 900 },
       { item_id: '8002', title: '第二章', chapter_word_number: 450 },
@@ -173,7 +183,7 @@ test('stream spawns the decryptor and answers a file URL', async () => {
     return handle;
   };
   const result = await plugin.stream({ id: '9001-8001' });
-  assert.equal(result.url, 'file:///C:/plugin/data/audio/9001/8001.0.lc.m4a');
+  assert.equal(result.url, 'file:///C:/plugin/data/audio/9001/8001.0.high.lc.m4a');
   assert.equal(result.type, 'm4a');
   assert.equal(result.size, 4321);
   assert.equal(host.spawned.at(-1).args.includes('--if-exists'), true);
@@ -452,4 +462,78 @@ test('show marks a book already on the shelf', async () => {
   const page = await plugin.show({ id: '9001', offset: 0 });
   assert.equal(page.show.subscribed, true);
 });
+
+test('show description carries score, size and update state', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }),
+  );
+  const page = await plugin.show({ id: '9001', offset: 0 });
+  const desc = page.show.description;
+  assert.match(desc, /评分 9\.1/);
+  assert.match(desc, /1\.2万人在读/);
+  assert.match(desc, /45\.6 万字/);
+  assert.match(desc, /已完结/);
+  assert.match(desc, /最新：第 120 章 大结局/);
+});
+
+test('commentsOf maps book reviews for the show page', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({
+      '/reading/ugc/novel_comment/book/v1/': () =>
+        json({
+          comment_cnt: 42,
+          has_more: true,
+          comment: [
+            {
+              comment_id: 'c1',
+              text: '很好听',
+              create_timestamp: 1700000000,
+              digg_count: 7,
+              user_info: { user_name: '读者甲', user_avatar: 'https://img.example/a.jpg' },
+            },
+          ],
+        }),
+    }),
+  );
+  const page = await plugin.commentsOf({ kind: 'show', id: '9001', offset: 0 });
+  assert.equal(page.total, 42);
+  assert.equal(page.more, true);
+  assert.deepEqual(
+    {
+      id: page.comments[0].id,
+      author: page.comments[0].author,
+      text: page.comments[0].text,
+      likes: page.comments[0].likes,
+    },
+    { id: 'c1', author: '读者甲', text: '很好听', likes: 7 },
+  );
+  assert.equal(page.comments[0].time, 1700000000000);
+});
+
+test('discover pages list the listening tabs with filters', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({ '/bookmall/tab/v': () => json(BOOKMALL_BODY) }),
+  );
+  const page = await plugin.browse({ page: 'discover:5' });
+  assert.equal(page.sections[0].title, '听书');
+  assert.equal(page.sections[0].shows[0].name, '测试有声书');
+  assert.equal(page.sections[0].filters.length, 4);
+  assert.equal(page.sections[0].filters.find((f) => f.active).page, 'discover:5');
+});
+
+test('home shows the listening tabs one row at a time', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({ '/bookmall/tab/v': () => json(BOOKMALL_BODY) }),
+  );
+  const page = await plugin.browse({ page: 'home' });
+  const titles = page.sections.map((section) => section.title);
+  assert.deepEqual(titles, ['听书', '经典', '知识', '推荐']);
+  assert.equal(page.sections[0].oneRow, true);
+  assert.equal(page.sections[0].morePage, 'discover:5');
+});
+
 
