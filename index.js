@@ -10214,6 +10214,11 @@ async function shelfBooks() {
   }
   return books;
 }
+async function shelfBookIds() {
+  const shelf = await webFetch("/reading/bookapi/bookshelf/info/v:version/", { query: SHELF_QUERY });
+  const items = Array.isArray(shelf && shelf.book_shelf_info) ? shelf.book_shelf_info : [];
+  return new Set(items.map((item) => String(item.book_id)));
+}
 async function addToShelf(bookId) {
   await webFetch("/reading/bookapi/bookshelf/add/v:version/", {
     query: SHELF_QUERY,
@@ -10375,7 +10380,10 @@ async function browse({ page }) {
 async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
-  const result = await withClient((c) => c.catalog(bookId));
+  const [result, onShelf] = await Promise.all([
+    withClient((c) => c.catalog(bookId)),
+    signedIn() ? shelfBookIds().catch(() => /* @__PURE__ */ new Set()) : /* @__PURE__ */ new Set()
+  ]);
   catalogues.set(bookId, Promise.resolve(result.chapters));
   const book = result.book || { bookId, title: "" };
   const meta = {
@@ -10384,7 +10392,8 @@ async function show({ id, offset }) {
     imageUrl: book.coverUrl || book.coverUrlHd,
     description: book.abstract,
     publisher: book.author,
-    episodeCount: result.chapters.length
+    episodeCount: result.chapters.length,
+    subscribed: onShelf.has(bookId)
   };
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
   return {

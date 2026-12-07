@@ -342,3 +342,16 @@ test('stopped does nothing without a cookie', async () => {
   assert.equal(called, false);
 });
 
+test('show marks a book already on the shelf', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      '/bookshelf/info': () =>
+        json({ code: 0, data: { book_shelf_info: [{ book_id: '9001' }] } }),
+    }),
+  );
+  const page = await plugin.show({ id: '9001', offset: 0 });
+  assert.equal(page.show.subscribed, true);
+});
+

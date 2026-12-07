@@ -155,6 +155,13 @@ export async function shelfBooks() {
   return books;
 }
 
+// 书详情页要显示是否已订阅，只需要书架里的书 id。
+export async function shelfBookIds() {
+  const shelf = await webFetch('/reading/bookapi/bookshelf/info/v:version/', { query: SHELF_QUERY });
+  const items = Array.isArray(shelf && shelf.book_shelf_info) ? shelf.book_shelf_info : [];
+  return new Set(items.map((item) => String(item.book_id)));
+}
+
 export async function addToShelf(bookId) {
   await webFetch('/reading/bookapi/bookshelf/add/v:version/', {
     query: SHELF_QUERY,

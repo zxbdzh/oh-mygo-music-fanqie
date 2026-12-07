@@ -13,6 +13,7 @@ import {
   signOut,
   account,
   shelfBooks,
+  shelfBookIds,
   addToShelf,
   removeFromShelf,
   reportProgress,
@@ -184,7 +185,11 @@ export async function browse({ page }) {
 export async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
-  const result = await withClient((c) => c.catalog(bookId));
+  // 目录和「是否已在书架」并行取；未登录时后者直接跳过。
+  const [result, onShelf] = await Promise.all([
+    withClient((c) => c.catalog(bookId)),
+    signedIn() ? shelfBookIds().catch(() => new Set()) : new Set(),
+  ]);
   // 播放结束要按章序号回传进度，目录先留在内存里，避免再请求一次。
   catalogues.set(bookId, Promise.resolve(result.chapters));
   const book = result.book || { bookId, title: '' };
@@ -195,6 +200,7 @@ export async function show({ id, offset }) {
     description: book.abstract,
     publisher: book.author,
     episodeCount: result.chapters.length,
+    subscribed: onShelf.has(bookId),
   };
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
   return {
