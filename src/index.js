@@ -711,9 +711,10 @@ export async function stopped({ id, heard, duration, position, finished }) {
   const end = Number(position);
   // 老宿主没有 position 时，退回到「上次位置 + 本次实听」。
   const at = Number.isFinite(end) && end >= 0 ? end : (Number(old && old.position) || 0) + heardMs;
-  // 宿主起播瞬间偶尔报 0（输出还在定位），同一章已有非零记录时不能把它冲掉。
+  // 宿主起播瞬间偶尔报 0（输出还在定位），同一章已有非零记录时不能把它冲掉；
+  // 刚点开就切走时 heard 也是 0，这种报告同样没有信息量，一并忽略。
   const same = old && String(old.itemId) === String(itemId);
-  const keep = same && at === 0 && (Number(old.position) || 0) > 0 && heardMs > 0;
+  const keep = same && at === 0 && (Number(old.position) || 0) > 0;
   await saveProgress({ bookId, itemId, position: keep ? Number(old.position) : at, duration, finished: Boolean(finished) });
 
   if (!signedIn() || !(heardMs > 0)) return;

@@ -577,6 +577,19 @@ test('playing without a show page fills in chapter and book name', async () => {
   assert.equal(saved.bookName, '测试有声书');
 });
 
+test('an immediate stop with no listening keeps the saved position', async () => {
+  const host = makeHost();
+  host.storage.set('fanqie.progress', {
+    books: { '9001': { itemId: '8001', title: '第一章', position: 42000, duration: 0, at: 1 } },
+    order: ['9001'],
+  });
+  const plugin = await load(host, makeFetch({}));
+  // 点开续播后马上切走：heard 和 position 都是 0，不能拿它覆盖 42 秒。
+  await plugin.stopped({ id: '9001-8001', heard: 0, duration: 0, position: 0, finished: false });
+  const saved = host.storage.get('fanqie.progress');
+  assert.equal(saved.books['9001'].position, 42000);
+});
+
 test('commentsOf maps book reviews for the show page', async () => {
   const plugin = await load(
     makeHost(),
