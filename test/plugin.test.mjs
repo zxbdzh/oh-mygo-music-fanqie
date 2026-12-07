@@ -611,8 +611,8 @@ test('the newer official position wins over the local one', async () => {
         json({ code: 0, data: [{ book_id: '7056', item_id: '8001', read_progress: 900, read_timestamp: now }] }),
     }),
   );
-  const page = await plugin.browse({ page: 'home' });
-  const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
+  const page = await plugin.browse({ page: 'history' });
+  const track = page.sections[0].tracks[0];
   assert.equal(track.startAt, 18000);
   assert.equal(track.description, '上次听到 0:18');
 });
@@ -632,8 +632,8 @@ test('a newer local position beats an older official one', async () => {
       '/reader/book/progress': () => json(READ_PROGRESS),
     }),
   );
-  const page = await plugin.browse({ page: 'home' });
-  const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
+  const page = await plugin.browse({ page: 'history' });
+  const track = page.sections[0].tracks[0];
   assert.equal(track.startAt, 600000);
 });
 
@@ -648,7 +648,7 @@ test('stopped does nothing without a cookie', async () => {
   assert.equal(urls.some((url) => url.includes('update_progress') || url.includes('/reader/book/progress')), false);
 });
 
-test('stopped remembers the second and home offers to continue', async () => {
+test('stopped remembers the second and history offers to continue', async () => {
   const host = signedHost();
   const plugin = await load(
     host,
@@ -669,21 +669,24 @@ test('stopped remembers the second and home offers to continue', async () => {
     position: 120000,
     finished: false,
   });
-  const page = await plugin.browse({ page: 'home' });
-  const keep = page.sections.find((section) => section.title === '继续收听');
-  // 本地这条带秒数排最前，书架里的另一本书补在后面。
-  assert.equal(keep.tracks.length, 2);
-  assert.equal(keep.tracks[0].id, '9001-8001');
-  assert.equal(keep.tracks[0].startAt, 120000);
-  assert.equal(keep.tracks[0].album.name, '测试有声书');
+  const home = await plugin.browse({ page: 'home' });
+  // 首页不再放继续收听大卡，信息都在听书历史页。
+  assert.equal(home.sections.some((section) => section.title === '继续收听'), false);
+  const page = await plugin.browse({ page: 'history' });
+  const tracks = page.sections[0].tracks;
+  // 本地这条带秒数排最前，官方进度的另一本补在后面。
+  assert.equal(tracks.length, 2);
+  assert.equal(tracks[0].id, '9001-8001');
+  assert.equal(tracks[0].startAt, 120000);
+  assert.equal(tracks[0].album.name, '测试有声书');
   // 列表副标题直接给上次听到的位置。
-  assert.equal(keep.tracks[0].description, '上次听到 2:00');
+  assert.equal(tracks[0].description, '上次听到 2:00');
   // 宿主没给总长时按目录字数估算，列表才不是 0:00。
-  assert.equal(keep.tracks[0].duration, 200000);
-  assert.equal(keep.tracks[1].id, '7056-8001');
+  assert.equal(tracks[0].duration, 200000);
+  assert.equal(tracks[1].id, '7056-8001');
 });
 
-test('home falls back to the shelf chapter when nothing is local', async () => {
+test('history shows official progress when nothing is local', async () => {
   const plugin = await load(
     signedHost(),
     makeFetch({
@@ -695,14 +698,15 @@ test('home falls back to the shelf chapter when nothing is local', async () => {
       '/reader/book/progress': () => json(READ_PROGRESS),
     }),
   );
-  const page = await plugin.browse({ page: 'home' });
-  const keep = page.sections.find((section) => section.title === '继续收听');
-  assert.equal(keep.tracks.length, 1);
-  assert.equal(keep.tracks[0].id, '7056-8001');
-  assert.equal(keep.tracks[0].name, '第 5 章 雨夜');
-  assert.equal(keep.tracks[0].album.name, '听书版遮天');
+  const page = await plugin.browse({ page: 'history' });
+  const tracks = page.sections[0].tracks;
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].id, '7056-8001');
+  assert.equal(tracks[0].name, '第 5 章 雨夜');
+  assert.equal(tracks[0].album.name, '听书版遮天');
   // 官方条目本身没有总长，按目录字数补，列表不再显示 0:00。
-  assert.equal(keep.tracks[0].duration, 200000);});
+  assert.equal(tracks[0].duration, 200000);
+});
 
 test('a finished chapter moves the listening point to the next one', async () => {
   const plugin = await load(
@@ -720,8 +724,8 @@ test('a finished chapter moves the listening point to the next one', async () =>
     position: 200000,
     finished: true,
   });
-  const page = await plugin.browse({ page: 'home' });
-  const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
+  const page = await plugin.browse({ page: 'history' });
+  const track = page.sections[0].tracks[0];
   assert.equal(track.id, '9001-8002');
   assert.equal(track.startAt, 0);
 });
@@ -817,15 +821,15 @@ test('a zero stop report does not erase the saved position', async () => {
   assert.equal(saved.books['9001'].position, 42000);
 });
 
-test('home hides a progress entry with no title or book name', async () => {
-  const host = makeHost();
+test('history hides a progress entry with no title or book name', async () => {
+  const host = signedHost();
   host.storage.set('fanqie.progress', {
     books: { '9001': { itemId: '8001', title: '', bookName: '', position: 0, duration: 0, at: 1 } },
     order: ['9001'],
   });
-  const plugin = await load(host, makeFetch({ '/bookmall/tab/v': () => json(BOOKMALL_BODY) }));
-  const page = await plugin.browse({ page: 'home' });
-  assert.equal(page.sections.some((section) => section.title === '继续收听'), false);
+  const plugin = await load(host, makeFetch({ '/reader/book/progress': () => json({ code: 0, data: [] }) }));
+  const page = await plugin.browse({ page: 'history' });
+  assert.equal(page.sections[0].empty, '还没有听书记录');
 });
 
 test('playing without a show page fills in chapter and book name', async () => {

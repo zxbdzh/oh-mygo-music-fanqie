@@ -375,20 +375,7 @@ function mergeTracks(local, remote) {
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
 
-// 用官方的章级进度补充续播卡：数据源是全部阅读进度（不止书架），
-// 书名、章节标题和时长再从目录补，避免只显示书架前几本。
-async function remoteContinue() {
-  if (!signedIn()) return [];
-  try {
-    return await progressTracks();
-  } catch (err) {
-    // 远端进度拿不到时首页照常显示推荐；把原因留在控制台便于排查。
-    console.error('fanqie continue failed:', err && err.code, err && err.message);
-    return [];
-  }
-}
-
-// 首页「继续收听」：按最近播放排序，每条带 startAt，宿主从上次的秒数起播。
+// 本地进度映射成条目：听书历史先用它，再与官方进度合并。
 function continueTracks() {
   const { books, order } = readProgress();
   return order
@@ -568,9 +555,6 @@ export async function browse({ page }) {
     };
   }
   const sections = [];
-  // 同一本书本地和官方各有一条时，按最后更新时间选新的；未登录或离线时只显示本地。
-  const keep = mergeTracks(continueTracks(), await remoteContinue()).slice(0, 20);
-  if (keep.length > 0) sections.push({ title: '继续收听', tracks: keep });
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null)),
   )).filter((section) => section && section.shows.length > 0);

@@ -10532,15 +10532,6 @@ function mergeTracks(local, remote) {
   }
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
-async function remoteContinue() {
-  if (!signedIn()) return [];
-  try {
-    return await progressTracks();
-  } catch (err2) {
-    console.error("fanqie continue failed:", err2 && err2.code, err2 && err2.message);
-    return [];
-  }
-}
 function continueTracks() {
   const { books, order } = readProgress();
   return order.map((bookId) => {
@@ -10691,8 +10682,6 @@ async function browse({ page }) {
     };
   }
   const sections = [];
-  const keep = mergeTracks(continueTracks(), await remoteContinue()).slice(0, 20);
-  if (keep.length > 0) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks: keep });
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null))
   )).filter((section) => section && section.shows.length > 0);
