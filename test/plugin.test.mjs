@@ -385,8 +385,8 @@ test('stopped reports progress with index 0 once signed in', async () => {
   assert.match(reported, /index=0/);
   // 官方上报必须是 POST；GET 会落到网页 404。
   assert.equal(method, 'POST');
-  // 官方 read_progress 是章内文字位置：5 秒 × 4.5 字/秒 ≈ 23 字。
-  assert.match(reported, /read_progress=23/);
+  // 官方 read_progress 是章内万分比：5 秒 / 9 秒 ≈ 5556。
+  assert.match(reported, /read_progress=5556/);
   assert.match(reported, /read_timestamp=\d+/);
 });
 
@@ -408,8 +408,8 @@ test('progress keeps the official position following the play', async () => {
     }),
   );
   await plugin.progress({ id: '9001-8001', position: 60000 });
-  // 60 秒 × 4.5 字/秒 = 270 字；本地也同步到这一秒。
-  assert.match(reported, /read_progress=270/);
+  // 60 秒 / 200 秒 = 30% → 3000；本地也同步到这一秒。
+  assert.match(reported, /read_progress=3000/);
   assert.equal(host.storage.get('fanqie.progress').books['9001'].position, 60000);
 });
 
@@ -426,15 +426,17 @@ test('the newer official position wins over the local one', async () => {
       '/bookmall/tab/v': () => json(BOOKMALL_BODY),
       '/bookshelf/info': () => json(SHELF_INFO),
       '/bookshelf/multidetail': () => json(SHELF_DETAIL),
-      // 官方刚在别处听到 900 字（200 秒），时间戳比本地新。
+      // 章节字数用来估算章长：900 字 / 4.5 ≈ 200 秒。
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      // 官方刚在别处读到章内 900/9999 ≈ 9%，目录估算本章 200 秒。
       '/reader/book/progress': () =>
         json({ code: 0, data: [{ book_id: '7056', item_id: '8001', read_progress: 900, read_timestamp: now }] }),
     }),
   );
   const page = await plugin.browse({ page: 'home' });
   const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
-  assert.equal(track.startAt, 200000);
-  assert.equal(track.description, '上次听到 3:20');
+  assert.equal(track.startAt, 18000);
+  assert.equal(track.description, '上次听到 0:18');
 });
 
 test('a newer local position beats an older official one', async () => {

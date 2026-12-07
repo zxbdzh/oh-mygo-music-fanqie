@@ -10343,12 +10343,15 @@ function estimateDuration(chapter) {
   return words > 0 ? Math.round(words / CHARS_PER_SEC * 1e3) : 0;
 }
 function positionToReadProgress(position, duration) {
-  const chars = Math.round(Math.max(0, Number(position) || 0) / 1e3 * CHARS_PER_SEC);
-  const words = Number(duration) > 0 ? Math.round(Number(duration) / 1e3 * CHARS_PER_SEC) : 0;
-  return words > 0 ? Math.min(chars, words) : chars;
+  const total = Number(duration) || 0;
+  if (!(total > 0)) return 0;
+  const rate = Math.round(Math.max(0, Number(position) || 0) / total * 1e4);
+  return Math.min(9999, Math.max(0, rate));
 }
-function readProgressToPosition(readProgress2) {
-  return Math.max(0, Math.round((Number(readProgress2) || 0) / CHARS_PER_SEC * 1e3));
+function readProgressToPosition(readProgress2, duration) {
+  const total = Number(duration) || 0;
+  if (!(total > 0)) return 0;
+  return Math.max(0, Math.round((Number(readProgress2) || 0) / 1e4 * total));
 }
 function clockText(ms) {
   const total = Math.max(0, Math.round((Number(ms) || 0) / 1e3));
@@ -10435,7 +10438,7 @@ async function remoteContinue() {
         }
         const chapterTitle = book.item_show_title || book.title;
         const order = Number(book.order || book.real_chapter_order);
-        const startAt = readProgressToPosition(book.progress.read_progress);
+        const startAt = readProgressToPosition(book.progress.read_progress, duration);
         return {
           id: episodeId(String(book.book_id), itemId),
           name: chapterTitle || (order > 0 ? `\u7B2C ${order} \u7AE0` : book.book_name || "\u7EE7\u7EED\u6536\u542C"),
@@ -10444,7 +10447,7 @@ async function remoteContinue() {
           duration,
           artists: book.author ? [{ name: book.author }] : [],
           album: { name: book.book_name || "", imageUrl: book.thumb_url || "" },
-          // 官方位置是文字偏移，按朗读速度换回秒。
+          // 官方位置是章内万分比，按估算的章长换回秒。
           startAt,
           at: Number(book.progress.read_timestamp) * 1e3 || 0
         };
@@ -10831,7 +10834,7 @@ function chaptersOf(bookId) {
   return catalogueOf(bookId).then((result) => result.chapters);
 }
 async function reportBookProgress(bookId, itemId, position, duration) {
-  if (!signedIn() || !(position > 0)) return;
+  if (!signedIn() || !(position > 0) || !(Number(duration) > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
     if (!chapters.some((chapter) => String(chapter.itemId) === String(itemId))) return;

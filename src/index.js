@@ -135,16 +135,19 @@ function estimateDuration(chapter) {
   return words > 0 ? Math.round((words / CHARS_PER_SEC) * 1000) : 0;
 }
 
-// 官方进度存的是章内文字位置（read_progress），不是音频秒；双向同步都在这里换算。
+// 官方 read_progress 是章内万分比（0–9999），不是字数：云端实测有 75、871、9999（读完）等值。
+// 双向同步都在这里换算，必须知道章节总时长才能换成秒。
 function positionToReadProgress(position, duration) {
-  const chars = Math.round((Math.max(0, Number(position) || 0) / 1000) * CHARS_PER_SEC);
-  // 有总时长就按总字数封顶，避免把进度推到章节之外。
-  const words = Number(duration) > 0 ? Math.round((Number(duration) / 1000) * CHARS_PER_SEC) : 0;
-  return words > 0 ? Math.min(chars, words) : chars;
+  const total = Number(duration) || 0;
+  if (!(total > 0)) return 0;
+  const rate = Math.round((Math.max(0, Number(position) || 0) / total) * 10000);
+  return Math.min(9999, Math.max(0, rate));
 }
 
-function readProgressToPosition(readProgress) {
-  return Math.max(0, Math.round(((Number(readProgress) || 0) / CHARS_PER_SEC) * 1000));
+function readProgressToPosition(readProgress, duration) {
+  const total = Number(duration) || 0;
+  if (!(total > 0)) return 0;
+  return Math.max(0, Math.round(((Number(readProgress) || 0) / 10000) * total));
 }
 
 // 续播卡副标题用「上次听到 3:52」这种读法，和官方历史卡的显示习惯一致。
@@ -258,11 +261,10 @@ async function remoteContinue() {
         } catch {
           /* 目录取不到就留空，不影响续播 */
         }
-        // 书架详情里的 title/item_show_title 就是「上次读到的那一章」，
-        // progress.index 实测恒为 0，不能再当章序用。
+        // 官方 progress.index 实测恒为 0，不能再当章序用。
         const chapterTitle = book.item_show_title || book.title;
         const order = Number(book.order || book.real_chapter_order);
-        const startAt = readProgressToPosition(book.progress.read_progress);
+        const startAt = readProgressToPosition(book.progress.read_progress, duration);
         return {
           id: episodeId(String(book.book_id), itemId),
           name: chapterTitle || (order > 0 ? `第 ${order} 章` : book.book_name || '继续收听'),
@@ -271,7 +273,7 @@ async function remoteContinue() {
           duration,
           artists: book.author ? [{ name: book.author }] : [],
           album: { name: book.book_name || '', imageUrl: book.thumb_url || '' },
-          // 官方位置是文字偏移，按朗读速度换回秒。
+          // 官方位置是章内万分比，按估算的章长换回秒。
           startAt,
           at: Number(book.progress.read_timestamp) * 1000 || 0,
         };
@@ -745,10 +747,10 @@ function chaptersOf(bookId) {
   return catalogueOf(bookId).then((result) => result.chapters);
 }
 
-// 把播放秒数换算成官方的章内文字位置并回传。
+// 把播放秒数换算成官方的章内万分比并回传。
 // 官方 index 是章内段/页序号，MuMu 实测 App 恒写 0；传章节序号会让官方定位错乱。
 async function reportBookProgress(bookId, itemId, position, duration) {
-  if (!signedIn() || !(position > 0)) return;
+  if (!signedIn() || !(position > 0) || !(Number(duration) > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
     // 只校验这一章属于本书，避免把别书的 item 写进这本书。
