@@ -1,4 +1,4 @@
 # 发布解密器后在此追加校验和，格式：<sha256>  <文件名>
 # 文件名示例：fanqie-audio-win-x64.exe、fanqie-audio-mac-arm64、fanqie-audio-linux-x64
-4dff82634be201ec7e6a7a3f12dc155113b573b55e8e385a54fc2f94da0a27cc  fanqie-audio-win-x64.exe
+594485e954480385223b4e1f98417b5886dc38ef0bd8a23a15462895b3f0a915  fanqie-audio-win-x64.exe
 

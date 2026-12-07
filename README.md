@@ -54,7 +54,7 @@ npm test          # 假 host 导出层测试
 解密器是专有二进制，源码不在本仓库（ADR-0001）。从 GitHub Release 下载并校验 sha256：
 
 ```powershell
-powershell -File scripts/install-decryptor.ps1 -Version 0.1.1
+powershell -File scripts/install-decryptor.ps1 -Version 0.4.1
 ```
 
 脚本执行策略被禁时加 `-ExecutionPolicy Bypass`；需要代理时先设 `HTTPS_PROXY` 环境变量（脚本会显式传给 `Invoke-WebRequest`）。
@@ -87,5 +87,6 @@ fanqie-audio --version
 | v0.2 ✅ | 登录（`host.webSignIn`）、书架、书级喜欢、章级进度回传、书架歌单 |
 | v0.3 ✅ | 本地秒级进度、首页「继续收听」、自然播完续下一章、书架位置显示 |
 | v0.4 ✅ | 书详情统计、书评与猜你喜欢、首页分栏（听书/经典/知识/推荐）、首页榜单、音质档位；宿主配套：0.5–3× 倍速、播放页音色抽屉（按书记忆） |
+| v0.4.1 ✅ | 转码时不再弹出 ffmpeg 控制台窗口 |
 
 「猜你喜欢」没有对应的番茄公开接口，用同作者作品加书城推荐凑成，不伪造个性化数据。
