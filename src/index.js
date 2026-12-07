@@ -181,15 +181,6 @@ export async function browse({ page }) {
   };
 }
 
-export async function shows() {
-  if (!signedIn()) return [];
-  try {
-    return (await shelfBooks()).map(shelfShow);
-  } catch {
-    return [];
-  }
-}
-
 export async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);

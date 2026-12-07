@@ -10333,8 +10333,8 @@ async function search({ query, kind, offset }) {
   const result = await withClient(
     (c) => c.search(query, { tab: SEARCH_TABS.audio, offset: offset || 0, count: 20 })
   );
-  const shows2 = result.books.map(toShow);
-  return { shows: shows2, more: result.books.length >= 20 };
+  const shows = result.books.map(toShow);
+  return { shows, more: result.books.length >= 20 };
 }
 async function suggest({ query }) {
   if (!query) return [];
@@ -10371,14 +10371,6 @@ async function browse({ page }) {
     description: "\u641C\u7D22\u4E66\u540D\u540E\u8FDB\u5165\u8BE6\u60C5\uFF0C\u9009\u4E00\u7AE0\u5373\u53EF\u64AD\u653E",
     sections: [{ title: "\u63A8\u8350", shows: result.books.map(toShow) }]
   };
-}
-async function shows() {
-  if (!signedIn()) return [];
-  try {
-    return (await shelfBooks()).map(shelfShow);
-  } catch {
-    return [];
-  }
 }
 async function show({ id, offset }) {
   const bookId = String(id);
@@ -10551,7 +10543,6 @@ export {
   lyrics,
   search,
   show,
-  shows,
   signIn,
   signOut,
   stopped,

@@ -45,7 +45,6 @@
   ],
   "navigation": [
     { "builtin": "home" },
-    { "title": "我的书架", "page": "shelf", "icon": "book" },
-    { "builtin": "shows" }
+    { "title": "我的书架", "page": "shelf", "icon": "book" }
   ]
 }
