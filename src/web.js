@@ -53,9 +53,11 @@ async function webFetch(path, { query = [], body } = {}) {
     cookie,
     'x-secsdk-csrf-token': cookieValue(cookie, 'passport_csrf_token'),
     origin: ORIGIN,
-    referer: ORIGIN + '/',
+    // 书架写接口对 referer 敏感，统一按书架页来。
+    referer: ORIGIN + '/bookshelf?enter_from=menu',
     'user-agent': UA,
     accept: 'application/json, text/plain, */*',
+    'accept-language': 'zh-CN,zh;q=0.9',
   };
   const hasBody = body !== undefined;
   if (hasBody) headers['content-type'] = 'application/json';
@@ -175,9 +177,13 @@ export async function addToShelf(bookId) {
 }
 
 export async function removeFromShelf(bookId) {
+  // 实测删除必须带版本查询参数，且听书版 book_type 是 1（0 会 PARAM_INVALID）。
   await webFetch('/reading/bookapi/bookshelf/delete/v:version/', {
+    query: SHELF_QUERY,
     body: {
-      identify_data: [{ book_id: String(bookId), book_type: 0, remove_type: 1, modify_time: Date.now() }],
+      identify_data: [
+        { book_id: String(bookId), book_type: 1, remove_type: 1, modify_time: Date.now() },
+      ],
     },
   });
 }

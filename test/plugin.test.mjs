@@ -310,6 +310,10 @@ test('subscribeShow writes the book to the shelf', async () => {
 
   await plugin.subscribeShow({ id: '7056', on: false });
   assert.match(calls[1].url, /bookshelf\/delete/);
+  // 实测删除必须带版本 query，且听书版 book_type=1（0 会 PARAM_INVALID）。
+  assert.match(calls[1].url, /aid=1967/);
+  assert.match(calls[1].url, /version_code=57700/);
+  assert.equal(JSON.parse(calls[1].init.body).identify_data[0].book_type, 1);
   assert.equal(JSON.parse(calls[1].init.body).identify_data[0].remove_type, 1);
 });
 

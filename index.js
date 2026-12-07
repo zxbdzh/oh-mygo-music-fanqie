@@ -10133,9 +10133,11 @@ async function webFetch(path, { query = [], body } = {}) {
     cookie,
     "x-secsdk-csrf-token": cookieValue(cookie, "passport_csrf_token"),
     origin: ORIGIN,
-    referer: ORIGIN + "/",
+    // 书架写接口对 referer 敏感，统一按书架页来。
+    referer: ORIGIN + "/bookshelf?enter_from=menu",
     "user-agent": UA,
-    accept: "application/json, text/plain, */*"
+    accept: "application/json, text/plain, */*",
+    "accept-language": "zh-CN,zh;q=0.9"
   };
   const hasBody = body !== void 0;
   if (hasBody) headers["content-type"] = "application/json";
@@ -10232,8 +10234,11 @@ async function addToShelf(bookId) {
 }
 async function removeFromShelf(bookId) {
   await webFetch("/reading/bookapi/bookshelf/delete/v:version/", {
+    query: SHELF_QUERY,
     body: {
-      identify_data: [{ book_id: String(bookId), book_type: 0, remove_type: 1, modify_time: Date.now() }]
+      identify_data: [
+        { book_id: String(bookId), book_type: 1, remove_type: 1, modify_time: Date.now() }
+      ]
     }
   });
 }
@@ -10330,7 +10335,7 @@ function toEpisode(bookId, chapter, show2) {
     description: "",
     duration: estimateDuration(chapter),
     artists: show2.publisher ? [{ name: show2.publisher }] : [],
-    album: { name: show2.name }
+    album: { name: show2.name, imageUrl: show2.imageUrl }
   };
 }
 async function search({ query, kind, offset }) {
@@ -10520,8 +10525,13 @@ async function lyrics({ id }) {
   return { lrc: toLRC(body && body.data && body.data.speech_text) };
 }
 async function subscribeShow({ id, on }) {
-  if (on) await addToShelf(id);
-  else await removeFromShelf(id);
+  try {
+    if (on) await addToShelf(id);
+    else await removeFromShelf(id);
+  } catch (err2) {
+    console.error("fanqie subscribe failed:", id, on, err2 && err2.code, err2 && err2.message);
+    throw err2;
+  }
 }
 var catalogues = /* @__PURE__ */ new Map();
 function chaptersOf(bookId) {

@@ -126,7 +126,7 @@ function toEpisode(bookId, chapter, show) {
     description: '',
     duration: estimateDuration(chapter),
     artists: show.publisher ? [{ name: show.publisher }] : [],
-    album: { name: show.name },
+    album: { name: show.name, imageUrl: show.imageUrl },
   };
 }
 
@@ -354,8 +354,14 @@ export async function lyrics({ id }) {
 // 「喜欢」就是书级加书架：不导出 like/likeEpisode，播放页不显示心形；
 // 书详情页的订阅按钮写入同一份书架。
 export async function subscribeShow({ id, on }) {
-  if (on) await addToShelf(id);
-  else await removeFromShelf(id);
+  try {
+    if (on) await addToShelf(id);
+    else await removeFromShelf(id);
+  } catch (err) {
+    // 宿主对源错误只显示通用文案，把上游原因留在控制台方便排查。
+    console.error('fanqie subscribe failed:', id, on, err && err.code, err && err.message);
+    throw err;
+  }
 }
 
 // ── 进度回传 ────────────────────────────────────────────────────────────
