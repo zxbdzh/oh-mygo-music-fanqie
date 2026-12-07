@@ -88,18 +88,39 @@ function toShow(book) {
 }
 
 // 书架条目来自 multidetail，字段是 snake_case；进度是读进度接口的章序号。
-function shelfShow(book) {
+// multidetail 给的是听书版的标题和封面，书架要按 App 详情里的普通书信息展示，
+// 所以书名、封面和文案以 shelfBookMeta 的结果优先。
+function shelfShow(book, meta) {
   const id = String(book.book_id);
+  const name = (meta && meta.name) || book.book_name || '未知书名';
+  const imageUrl = (meta && meta.imageUrl) || book.thumb_url || book.thumb_url_hd || '';
   // 书架也可能先于详情页被打开，顺手记下书名和封面供续播卡片使用。
-  showMetas.set(id, { name: book.book_name || '', imageUrl: book.thumb_url || book.thumb_url_hd || '' });
+  showMetas.set(id, { name, imageUrl });
   return {
     id,
-    name: book.book_name || '未知书名',
-    imageUrl: book.thumb_url || book.thumb_url_hd || '',
-    description: shelfProgressText(book) || book.abstract || '',
+    name,
+    imageUrl,
+    description: shelfProgressText(book) || (meta && meta.abstract) || book.abstract || '',
     publisher: book.author || '',
     episodeCount: Number(book.serial_count) || 0,
   };
+}
+
+// 书架里的书在 App 详情里才有普通书的书名和封面（multidetail 返回的是听书元数据）。
+// 详情不会经常变，按书缓存，书架重复打开不再逐本请求。
+const bookDetails = new Map();
+
+async function shelfBookMeta(bookId) {
+  if (!bookDetails.has(bookId)) {
+    const data = await withClient((c) => c.get('/reading/bookapi/detail/v', [['book_id', String(bookId)]]));
+    const info = (data && (data.book_info || data.book || data)) || {};
+    bookDetails.set(bookId, {
+      name: String(info.book_name || info.original_book_name || ''),
+      imageUrl: String(info.thumb_url || info.expand_thumb_url || info.audio_thumb_url_hd || ''),
+      abstract: String(info.book_abstract_v2 || info.abstract || ''),
+    });
+  }
+  return bookDetails.get(bookId);
 }
 
 // 章节列表和详情页共用；目录接口的 book_info 带了评分与更新状态。
@@ -331,7 +352,7 @@ function audioChapterFor(chapters, textChapter, readProgress) {
 }
 
 // 官方全量进度映射成可播放条目：数据源不止书架，书名、章节标题和时长从目录补。
-// 听书历史页需要把失败显示出来，所以这里不吞错误，首页的 remoteContinue 再兜底。
+// 我的听书页需要把失败显示出来，所以这里不吞错误，首页的 remoteContinue 再兜底。
 async function progressTracks() {
   const rows = await recentProgress();
   return Promise.all(
@@ -389,7 +410,7 @@ async function progressTracks() {
   );
 }
 
-// 本地和官方各记一份进度，同一本书取更新的那条；首页和听书历史共用。
+// 本地和官方各记一份进度，同一本书取更新的那条；首页和我的听书共用。
 function mergeTracks(local, remote) {
   // 远端把文字版映射成音频版后，本地还留着同一本文字版的旧记录，让位给音频版。
   const superseded = new Set(remote.map((track) => String(track.editionOf || '')).filter(Boolean));
@@ -402,7 +423,7 @@ function mergeTracks(local, remote) {
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
 
-// 本地进度映射成条目：听书历史先用它，再与官方进度合并。
+// 本地进度映射成条目：我的听书先用它，再与官方进度合并。
 function continueTracks() {
   const { books, order } = readProgress();
   return order
@@ -525,9 +546,20 @@ export async function browse({ page }) {
     }
     try {
       const books = await shelfBooks();
+      // 详情接口一次只能查一本，分块并发拉取；单本失败就回退 multidetail 的字段。
+      const metas = [];
+      for (let i = 0; i < books.length; i += 6) {
+        metas.push(
+          ...(await Promise.all(
+            books.slice(i, i + 6).map((book) => shelfBookMeta(String(book.book_id)).catch(() => null)),
+          )),
+        );
+      }
       return {
         title: '我的书架',
-        sections: books.length ? [{ shows: books.map(shelfShow) }] : [{ empty: '书架还是空的，先搜索一本书加进来' }],
+        sections: books.length
+          ? [{ shows: books.map((book, index) => shelfShow(book, metas[index])) }]
+          : [{ empty: '书架还是空的，先搜索一本书加进来' }],
       };
     } catch (err) {
       // 书架读失败时把原因留在页面上，不把导航整页打空。
@@ -562,7 +594,7 @@ export async function browse({ page }) {
       };
     }
   }
-  // 听书历史：官方全量进度为主，本地更新的秒级记录补位；只列进度，不做分页。
+  // 我的听书：官方全量进度为主，本地更新的秒级记录补位；只列进度，不做分页。
   if (page === 'history') {
     let tracks = continueTracks();
     if (signedIn()) {
@@ -571,12 +603,12 @@ export async function browse({ page }) {
       } catch (err) {
         // 远端失败时本地记录照样能看；一条都没有才把原因显示出来。
         if (tracks.length === 0) {
-          return { title: '听书历史', sections: [{ empty: err.message || '读取听书历史失败' }] };
+          return { title: '我的听书', sections: [{ empty: err.message || '读取听书记录失败' }] };
         }
       }
     }
     return {
-      title: '听书历史',
+      title: '我的听书',
       sections: tracks.length
         ? [{ tracks }]
         : [{ empty: signedIn() ? '还没有听书记录' : '登录番茄后，这里显示全部听书进度' }],

@@ -10365,17 +10365,32 @@ function toShow(book) {
     episodeCount: book.contentChapterNumber || book.serialCount || 0
   };
 }
-function shelfShow(book) {
+function shelfShow(book, meta) {
   const id = String(book.book_id);
-  showMetas.set(id, { name: book.book_name || "", imageUrl: book.thumb_url || book.thumb_url_hd || "" });
+  const name = meta && meta.name || book.book_name || "\u672A\u77E5\u4E66\u540D";
+  const imageUrl = meta && meta.imageUrl || book.thumb_url || book.thumb_url_hd || "";
+  showMetas.set(id, { name, imageUrl });
   return {
     id,
-    name: book.book_name || "\u672A\u77E5\u4E66\u540D",
-    imageUrl: book.thumb_url || book.thumb_url_hd || "",
-    description: shelfProgressText(book) || book.abstract || "",
+    name,
+    imageUrl,
+    description: shelfProgressText(book) || meta && meta.abstract || book.abstract || "",
     publisher: book.author || "",
     episodeCount: Number(book.serial_count) || 0
   };
+}
+var bookDetails = /* @__PURE__ */ new Map();
+async function shelfBookMeta(bookId) {
+  if (!bookDetails.has(bookId)) {
+    const data = await withClient((c) => c.get("/reading/bookapi/detail/v", [["book_id", String(bookId)]]));
+    const info = data && (data.book_info || data.book || data) || {};
+    bookDetails.set(bookId, {
+      name: String(info.book_name || info.original_book_name || ""),
+      imageUrl: String(info.thumb_url || info.expand_thumb_url || info.audio_thumb_url_hd || ""),
+      abstract: String(info.book_abstract_v2 || info.abstract || "")
+    });
+  }
+  return bookDetails.get(bookId);
 }
 function showDescription(book) {
   const stats = [];
@@ -10709,9 +10724,17 @@ async function browse({ page }) {
     }
     try {
       const books = await shelfBooks();
+      const metas = [];
+      for (let i = 0; i < books.length; i += 6) {
+        metas.push(
+          ...await Promise.all(
+            books.slice(i, i + 6).map((book) => shelfBookMeta(String(book.book_id)).catch(() => null))
+          )
+        );
+      }
       return {
         title: "\u6211\u7684\u4E66\u67B6",
-        sections: books.length ? [{ shows: books.map(shelfShow) }] : [{ empty: "\u4E66\u67B6\u8FD8\u662F\u7A7A\u7684\uFF0C\u5148\u641C\u7D22\u4E00\u672C\u4E66\u52A0\u8FDB\u6765" }]
+        sections: books.length ? [{ shows: books.map((book, index) => shelfShow(book, metas[index])) }] : [{ empty: "\u4E66\u67B6\u8FD8\u662F\u7A7A\u7684\uFF0C\u5148\u641C\u7D22\u4E00\u672C\u4E66\u52A0\u8FDB\u6765" }]
       };
     } catch (err2) {
       return { title: "\u6211\u7684\u4E66\u67B6", sections: [{ empty: err2.message || "\u8BFB\u53D6\u4E66\u67B6\u5931\u8D25" }] };
@@ -10751,12 +10774,12 @@ async function browse({ page }) {
         tracks = mergeTracks(tracks, await progressTracks());
       } catch (err2) {
         if (tracks.length === 0) {
-          return { title: "\u542C\u4E66\u5386\u53F2", sections: [{ empty: err2.message || "\u8BFB\u53D6\u542C\u4E66\u5386\u53F2\u5931\u8D25" }] };
+          return { title: "\u6211\u7684\u542C\u4E66", sections: [{ empty: err2.message || "\u8BFB\u53D6\u542C\u4E66\u8BB0\u5F55\u5931\u8D25" }] };
         }
       }
     }
     return {
-      title: "\u542C\u4E66\u5386\u53F2",
+      title: "\u6211\u7684\u542C\u4E66",
       sections: tracks.length ? [{ tracks }] : [{ empty: signedIn() ? "\u8FD8\u6CA1\u6709\u542C\u4E66\u8BB0\u5F55" : "\u767B\u5F55\u756A\u8304\u540E\uFF0C\u8FD9\u91CC\u663E\u793A\u5168\u90E8\u542C\u4E66\u8FDB\u5EA6" }]
     };
   }

@@ -477,14 +477,36 @@ test('shelf browse maps bookshelf details into shows with progress', async () =>
     makeFetch({
       '/bookshelf/info': () => json(SHELF_INFO),
       '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      // 详情接口返回普通书信息，书架应优先用它而不是 multidetail 的听书版字段。
+      '/bookapi/detail/v': () =>
+        json({
+          code: 0,
+          data: { book_name: '普通版书名', thumb_url: 'https://img.example/text.jpg', book_abstract_v2: '普通版简介' },
+        }),
       '/reader/book/progress': () => json(READ_PROGRESS),
     }),
   );
   const page = await plugin.browse({ page: 'shelf' });
   const show = page.sections[0].shows[0];
   assert.equal(show.id, '7056');
-  assert.equal(show.name, '听书版遮天');
+  assert.equal(show.name, '普通版书名');
+  assert.equal(show.imageUrl, 'https://img.example/text.jpg');
   assert.match(show.description, /第 5 章/);
+});
+
+test('shelf browse falls back to multidetail when the detail lookup fails', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/reader/book/progress': () => json(READ_PROGRESS),
+    }),
+  );
+  const page = await plugin.browse({ page: 'shelf' });
+  const show = page.sections[0].shows[0];
+  assert.equal(show.name, '听书版遮天');
+  assert.equal(show.imageUrl, 'https://img.example/shelf.jpg');
 });
 
 test('shelf browse asks to sign in without a cookie', async () => {
@@ -503,7 +525,7 @@ test('history browse lists every book with progress', async () => {
     }),
   );
   const page = await plugin.browse({ page: 'history' });
-  assert.equal(page.title, '听书历史');
+  assert.equal(page.title, '我的听书');
   const track = page.sections[0].tracks[0];
   assert.equal(track.id, '9001-8002');
   assert.equal(track.name, '第二章');
@@ -776,7 +798,7 @@ test('stopped remembers the second and history offers to continue', async () => 
     finished: false,
   });
   const home = await plugin.browse({ page: 'home' });
-  // 首页不再放继续收听大卡，信息都在听书历史页。
+  // 首页不再放继续收听大卡，信息都在我的听书页。
   assert.equal(home.sections.some((section) => section.title === '继续收听'), false);
   const page = await plugin.browse({ page: 'history' });
   const tracks = page.sections[0].tracks;
