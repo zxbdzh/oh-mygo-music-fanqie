@@ -7,7 +7,7 @@
  * 这里的代码由 build.mjs 打包成根目录 index.js，宿主只加载那一个文件。
  */
 import { FanqieClient, SEARCH_TABS } from './vendor/openfanqie/index.js';
-import { estimatedLRC, lrcTime } from './lrc.js';
+import { estimatedLRC, lrcTime, timePointLRC } from './lrc.js';
 import {
   signedIn,
   signIn,
@@ -821,6 +821,8 @@ function pickVariant(data, quality) {
     spade_a: String(variant.spade_a || ''),
     key_seed: String(model.key_seed || variant.key_seed || ''),
     kid: String(variant.kid || ''),
+    // 字幕时间点是按音色分开的，用 video_id 认出当前播放的这一档。
+    vid: String(model.video_id || ''),
     duration: Number(model.video_duration) || 0,
     size: Number(variant.size) || 0,
   };
@@ -935,18 +937,70 @@ export async function lyrics({ id }) {
   const body = res.ok ? await res.json() : null;
   const lrc = toLRC(body && body.data && body.data.speech_text);
   if (lrc) return { lrc };
-  // 文字版官方不下发字幕：用章节正文和真实音频时长拼一个估算时间轴，
-  // 否则歌词页永远是空的。取不到就照旧返回空，不影响播放。
+  // 文字版官方不下发 speech_text，但 timepoint 接口有「音频毫秒 → 正文段落」的对齐，
+  // 按它切出来的歌词和朗读是对得上的；再取不到才退回按字数估算。
   try {
-    const [info, chapter] = await Promise.all([
-      audioInfo(bookId, itemId, '0', 'high'),
-      withClient((c) => c.chapter(bookId, itemId)),
-    ]);
+    const chapter = await withClient((c) => c.chapter(bookId, itemId));
+    let info = null;
+    try {
+      info = await audioInfo(bookId, itemId, toneSetting(pageBookOf(bookId) || bookId), 'high');
+    } catch {
+      /* 没有 playinfo 时用目录里的音色列表逐个试 */
+    }
+    const points = await ttsTimePoints(bookId, itemId, info && info.vid);
+    const timed = timePointLRC(points, chapter.paragraphs);
+    if (timed) return { lrc: timed };
     // playinfo 的 video_duration 是秒（可能带小数），歌词时间轴要毫秒。
-    return { lrc: estimatedLRC(chapter.paragraphs, Number(info.duration) * 1000) };
+    return { lrc: estimatedLRC(chapter.paragraphs, Number(info && info.duration) * 1000) };
   } catch {
     return { lrc: '' };
   }
+}
+
+// timepoint 每个音色一份，用 playinfo 的 video_id 认出当前播放的是哪一档；
+// 拿错音色时间轴，语音和文字还是会错位。结果按 vid 记下来，少试几次。
+const TTS_TONE_KEY = '{{SECRET_rl5n3x8q}}';
+
+async function ttsTimePoints(bookId, itemId, playVid) {
+  const book = await catalogueOf(bookId).then((it) => it.book).catch(() => null);
+  const stored = host.storage.get(TTS_TONE_KEY);
+  const cache = stored && typeof stored === 'object' ? stored : {};
+  const tones = [
+    ...new Set([
+      ...(playVid && cache[playVid] ? [String(cache[playVid])] : []),
+      ...idListOf(book && book.raw && book.raw.tones),
+      '1', '2', '4', '5', '6', '74', '91', '93',
+    ]),
+  ];
+  let fallback = null;
+  for (const tone of tones.slice(0, 6)) {
+    let data;
+    try {
+      data = await withClient((c) =>
+        c.get('/reading/reader/audio/timepoint/', [
+          ['book_id', String(bookId)],
+          ['item_id', String(itemId)],
+          ['tone_id', String(tone)],
+          ['req_type', '1'],
+        ]),
+      );
+    } catch {
+      continue; // 这档音色没有时间轴，或这本书是真人讲书
+    }
+    const points = Array.isArray(data && data.time_points) ? data.time_points : [];
+    if (points.length === 0) continue;
+    // 不知道播放用哪档时先拿第一个能用的，后面仍按 vid 精确匹配。
+    if (!playVid) return points;
+    if (String(data.vid || '') === String(playVid)) {
+      const keys = Object.keys(cache);
+      if (keys.length >= 50) delete cache[keys[0]];
+      cache[playVid] = String(tone);
+      host.storage.set(TTS_TONE_KEY, cache);
+      return points;
+    }
+    fallback = fallback || points;
+  }
+  return fallback || [];
 }
 
 // ── 喜欢与订阅 ──────────────────────────────────────────────────────────

@@ -322,10 +322,26 @@ test('lyrics turns speech_text into LRC', async () => {
   assert.equal(result.lrc, '[00:02.31]第一句\n[01:01.23]第二句');
 });
 
+// timepoint 给出音频毫秒与段落坐标的对应，按它切句直接就是对齐的歌词。
+test('time point LRC cuts paragraphs by the audio alignment', async () => {
+  const { timePointLRC } = await import(new URL('../src/lrc.js', import.meta.url).href);
+  const paragraphs = ['第一句', '第二句', '第三句'];
+  const points = [
+    { is_title: true, start_time: 0, start_para: 10000, start_para_off: 0, end_para: 10000, end_para_off: 2 },
+    { start_time: 1000, end_time: 3000, start_para: 0, start_para_off: 0, end_para: 0, end_para_off: 3 },
+    { start_time: 3000, end_time: 5000, start_para: 1, start_para_off: 0, end_para: 2, end_para_off: 2 },
+  ];
+  assert.equal(timePointLRC(points, paragraphs), '[00:01.00]第一句\n[00:03.00]第二句第三');
+  assert.equal(timePointLRC([], paragraphs), '');
+  assert.equal(timePointLRC([{ start_time: 0, start_para: 99, end_para: 99 }], paragraphs), '');
+});
+
 // 文字版没有官方字幕，正文按字数比例铺满真实时长，生成估算时间轴。
 test('estimated LRC spreads the chapter text over the duration', async () => {
   const { estimatedLRC } = await import(new URL('../src/lrc.js', import.meta.url).href);
   assert.equal(estimatedLRC(['一二三四', '  五六  '], 60000), '[00:00.00]一二三四\n[00:40.00]五六');
+  // 逗号停顿折算后，「你好，世界」权重 5.5，比「再见」的 2 多占时间。
+  assert.equal(estimatedLRC(['你好，世界', '再见'], 60000), '[00:00.00]你好，世界\n[00:44.00]再见');
   assert.equal(estimatedLRC([], 60000), '');
   assert.equal(estimatedLRC(['正文'], 0), '');
 });

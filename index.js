@@ -10108,16 +10108,49 @@ function lrcTime(ms) {
   const two = (n) => String(n).padStart(2, "0");
   return `[${two(minutes)}:${two(seconds)}.${two(hundredths)}]`;
 }
+function lineWeight(text2) {
+  let weight = 0;
+  for (const ch of text2) {
+    if (/[，,、；;：:]/.test(ch)) weight += 1.5;
+    else if (/[。！？!?]/.test(ch)) weight += 2.5;
+    else if (/[…—]/.test(ch)) weight += 1;
+    else if (/[“”‘’"'「」『』（）()《》\s]/.test(ch)) weight += 0.3;
+    else weight += 1;
+  }
+  return weight;
+}
+function paragraphSlice(paragraphs, tp) {
+  const start = Number(tp.start_para);
+  const end = Number(tp.end_para);
+  if (!(start >= 0 && start < paragraphs.length) || !(end >= 0 && end < paragraphs.length)) return "";
+  const startOff = Number(tp.start_para_off) || 0;
+  const endOff = Number(tp.end_para_off) || 0;
+  if (start === end) return String(paragraphs[start] || "").slice(startOff, endOff || void 0);
+  const parts = [String(paragraphs[start] || "").slice(startOff)];
+  for (let i = start + 1; i < end; i++) parts.push(String(paragraphs[i] || ""));
+  parts.push(String(paragraphs[end] || "").slice(0, endOff));
+  return parts.join("");
+}
+function timePointLRC(points, paragraphs) {
+  const rows = [];
+  for (const tp of Array.isArray(points) ? points : []) {
+    if (!tp || tp.is_title) continue;
+    const text2 = paragraphSlice(Array.isArray(paragraphs) ? paragraphs : [], tp).replace(/\s+/g, " ").trim();
+    if (text2) rows.push(lrcTime(Number(tp.start_time) || 0) + text2);
+  }
+  return rows.join("\n");
+}
 function estimatedLRC(paragraphs, durationMs) {
   const rows = (Array.isArray(paragraphs) ? paragraphs : []).map((line) => String(line).replace(/\s+/g, " ").trim()).filter(Boolean);
   const total = Math.max(0, Number(durationMs) || 0);
   if (rows.length === 0 || total <= 0) return "";
-  const chars = rows.reduce((n, line) => n + line.length, 0);
-  if (chars <= 0) return "";
+  const weights = rows.map(lineWeight);
+  const sum = weights.reduce((n, weight) => n + weight, 0);
+  if (!(sum > 0)) return "";
   let at = 0;
-  return rows.map((text2) => {
+  return rows.map((text2, i) => {
     const stamp = lrcTime(at);
-    at += text2.length / chars * total;
+    at += weights[i] / sum * total;
     return stamp + text2;
   }).join("\n");
 }
@@ -10910,6 +10943,8 @@ function pickVariant(data, quality) {
     spade_a: String(variant.spade_a || ""),
     key_seed: String(model.key_seed || variant.key_seed || ""),
     kid: String(variant.kid || ""),
+    // 字幕时间点是按音色分开的，用 video_id 认出当前播放的这一档。
+    vid: String(model.video_id || ""),
     duration: Number(model.video_duration) || 0,
     size: Number(variant.size) || 0
   };
@@ -11008,14 +11043,67 @@ async function lyrics({ id }) {
   const lrc = toLRC(body && body.data && body.data.speech_text);
   if (lrc) return { lrc };
   try {
-    const [info, chapter] = await Promise.all([
-      audioInfo(bookId, itemId, "0", "high"),
-      withClient((c) => c.chapter(bookId, itemId))
-    ]);
-    return { lrc: estimatedLRC(chapter.paragraphs, Number(info.duration) * 1e3) };
+    const chapter = await withClient((c) => c.chapter(bookId, itemId));
+    let info = null;
+    try {
+      info = await audioInfo(bookId, itemId, toneSetting(pageBookOf(bookId) || bookId), "high");
+    } catch {
+    }
+    const points = await ttsTimePoints(bookId, itemId, info && info.vid);
+    const timed = timePointLRC(points, chapter.paragraphs);
+    if (timed) return { lrc: timed };
+    return { lrc: estimatedLRC(chapter.paragraphs, Number(info && info.duration) * 1e3) };
   } catch {
     return { lrc: "" };
   }
+}
+var TTS_TONE_KEY = "{{SECRET_rl5n3x8q}}";
+async function ttsTimePoints(bookId, itemId, playVid) {
+  const book = await catalogueOf(bookId).then((it) => it.book).catch(() => null);
+  const stored = host.storage.get(TTS_TONE_KEY);
+  const cache = stored && typeof stored === "object" ? stored : {};
+  const tones = [
+    .../* @__PURE__ */ new Set([
+      ...playVid && cache[playVid] ? [String(cache[playVid])] : [],
+      ...idListOf(book && book.raw && book.raw.tones),
+      "1",
+      "2",
+      "4",
+      "5",
+      "6",
+      "74",
+      "91",
+      "93"
+    ])
+  ];
+  let fallback = null;
+  for (const tone of tones.slice(0, 6)) {
+    let data;
+    try {
+      data = await withClient(
+        (c) => c.get("/reading/reader/audio/timepoint/", [
+          ["book_id", String(bookId)],
+          ["item_id", String(itemId)],
+          ["tone_id", String(tone)],
+          ["req_type", "1"]
+        ])
+      );
+    } catch {
+      continue;
+    }
+    const points = Array.isArray(data && data.time_points) ? data.time_points : [];
+    if (points.length === 0) continue;
+    if (!playVid) return points;
+    if (String(data.vid || "") === String(playVid)) {
+      const keys = Object.keys(cache);
+      if (keys.length >= 50) delete cache[keys[0]];
+      cache[playVid] = String(tone);
+      host.storage.set(TTS_TONE_KEY, cache);
+      return points;
+    }
+    fallback = fallback || points;
+  }
+  return fallback || [];
 }
 async function subscribeShow({ id, on }) {
   try {
