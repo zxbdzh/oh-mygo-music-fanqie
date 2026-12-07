@@ -10380,6 +10380,28 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   writeProgress(progress.books, [bookId, ...progress.order.filter((id) => id !== bookId)]);
   return entry;
 }
+async function remoteContinue() {
+  if (!signedIn()) return [];
+  try {
+    const books = await shelfBooks();
+    return books.filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== "0").slice(0, 6).map((book) => {
+      const chapterTitle = book.item_show_title || book.title;
+      const order = Number(book.order || book.real_chapter_order);
+      return {
+        id: episodeId(String(book.book_id), String(book.progress.item_id)),
+        name: chapterTitle || (order > 0 ? `\u7B2C ${order} \u7AE0` : book.book_name || "\u7EE7\u7EED\u6536\u542C"),
+        showId: String(book.book_id),
+        description: "",
+        duration: 0,
+        artists: book.author ? [{ name: book.author }] : [],
+        album: { name: book.book_name || "", imageUrl: book.thumb_url || "" }
+      };
+    });
+  } catch (err2) {
+    console.error("fanqie continue failed:", err2 && err2.code, err2 && err2.message);
+    return [];
+  }
+}
 function continueTracks() {
   const { books, order } = readProgress();
   return order.map((bookId) => {
@@ -10400,13 +10422,16 @@ function continueTracks() {
 function shelfProgressText(book) {
   const local = readProgress().books[String(book.book_id)];
   const serverAt = Number(book.progress && book.progress.read_timestamp) * 1e3 || 0;
+  const chapter = book.item_show_title || book.title || "";
   if (local && Number(local.index) >= 0 && Number(local.at) >= serverAt) {
     const seconds = Math.floor((Number(local.position) || 0) / 1e3);
     const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    return `\u542C\u5230\u7B2C ${Number(local.index) + 1} \u7AE0${seconds > 0 ? ` \xB7 ${clock}` : ""}`;
+    const label = local.title || chapter || `\u7B2C ${Number(local.index) + 1} \u7AE0`;
+    return `\u542C\u5230 ${label}${seconds > 0 ? ` \xB7 ${clock}` : ""}`;
   }
+  if (chapter) return `\u542C\u5230 ${chapter}`;
   const index = book.progress ? Number(book.progress.index) : NaN;
-  return Number.isFinite(index) && index >= 0 ? `\u542C\u5230\u7B2C ${index + 1} \u7AE0` : "";
+  return Number.isFinite(index) && index > 0 ? `\u542C\u5230\u7B2C ${index + 1} \u7AE0` : "";
 }
 async function search({ query, kind, offset }) {
   if (!query || kind && kind !== "shows") return { shows: [], more: false };
@@ -10447,7 +10472,8 @@ async function browse({ page }) {
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
   const sections = [];
-  const keep = continueTracks();
+  let keep = continueTracks();
+  if (keep.length === 0) keep = await remoteContinue();
   if (keep.length > 0) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks: keep });
   sections.push({ title: "\u63A8\u8350", shows: result.books.map(toShow) });
   return {

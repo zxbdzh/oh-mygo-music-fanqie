@@ -242,6 +242,7 @@ const SHELF_DETAIL = {
       {
         book_id: '7056',
         book_name: '听书版遮天',
+        item_show_title: '第 5 章 雨夜',
         thumb_url: 'https://img.example/shelf.jpg',
         abstract: '书架简介',
         serial_count: 1104,
@@ -392,6 +393,24 @@ test('stopped remembers the second and home offers to continue', async () => {
   assert.equal(keep.tracks[0].id, '9001-8001');
   assert.equal(keep.tracks[0].startAt, 120000);
   assert.equal(keep.tracks[0].album.name, '测试有声书');
+});
+
+test('home falls back to the shelf chapter when nothing is local', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/reader/book/progress': () => json(READ_PROGRESS),
+    }),
+  );
+  const page = await plugin.browse({ page: 'home' });
+  const keep = page.sections.find((section) => section.title === '继续收听');
+  assert.equal(keep.tracks.length, 1);
+  assert.equal(keep.tracks[0].id, '7056-8001');
+  assert.equal(keep.tracks[0].name, '第 5 章 雨夜');
+  assert.equal(keep.tracks[0].album.name, '听书版遮天');
 });
 
 test('a finished chapter moves the listening point to the next one', async () => {

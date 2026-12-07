@@ -185,6 +185,37 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   return entry;
 }
 
+// 本地还没有进度时，用番茄书架的章级进度先填一张续播卡；
+// 之后本地记到秒，续播位置会更准。
+async function remoteContinue() {
+  if (!signedIn()) return [];
+  try {
+    const books = await shelfBooks();
+    return books
+      .filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== '0')
+      .slice(0, 6)
+      .map((book) => {
+        // 书架详情里的 title/item_show_title 就是「上次读到的那一章」，
+        // progress.index 实测恒为 0，不能再当章序用。
+        const chapterTitle = book.item_show_title || book.title;
+        const order = Number(book.order || book.real_chapter_order);
+        return {
+          id: episodeId(String(book.book_id), String(book.progress.item_id)),
+          name: chapterTitle || (order > 0 ? `第 ${order} 章` : book.book_name || '继续收听'),
+          showId: String(book.book_id),
+          description: '',
+          duration: 0,
+          artists: book.author ? [{ name: book.author }] : [],
+          album: { name: book.book_name || '', imageUrl: book.thumb_url || '' },
+        };
+      });
+  } catch (err) {
+    // 远端进度拿不到时首页照常显示推荐；把原因留在控制台便于排查。
+    console.error('fanqie continue failed:', err && err.code, err && err.message);
+    return [];
+  }
+}
+
 // 首页「继续收听」：按最近播放排序，每条带 startAt，宿主从上次的秒数起播。
 function continueTracks() {
   const { books, order } = readProgress();
@@ -211,13 +242,17 @@ function continueTracks() {
 function shelfProgressText(book) {
   const local = readProgress().books[String(book.book_id)];
   const serverAt = Number(book.progress && book.progress.read_timestamp) * 1000 || 0;
+  const chapter = book.item_show_title || book.title || '';
   if (local && Number(local.index) >= 0 && Number(local.at) >= serverAt) {
     const seconds = Math.floor((Number(local.position) || 0) / 1000);
     const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-    return `听到第 ${Number(local.index) + 1} 章${seconds > 0 ? ` · ${clock}` : ''}`;
+    const label = local.title || chapter || `第 ${Number(local.index) + 1} 章`;
+    return `听到 ${label}${seconds > 0 ? ` · ${clock}` : ''}`;
   }
+  // 远端只有章级信息，直接显示上次读到的章节标题；index 不是章序。
+  if (chapter) return `听到 ${chapter}`;
   const index = book.progress ? Number(book.progress.index) : NaN;
-  return Number.isFinite(index) && index >= 0 ? `听到第 ${index + 1} 章` : '';
+  return Number.isFinite(index) && index > 0 ? `听到第 ${index + 1} 章` : '';
 }
 
 // ── 发现 ────────────────────────────────────────────────────────────────
@@ -266,7 +301,8 @@ export async function browse({ page }) {
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
   const sections = [];
-  const keep = continueTracks();
+  let keep = continueTracks();
+  if (keep.length === 0) keep = await remoteContinue();
   if (keep.length > 0) sections.push({ title: '继续收听', tracks: keep });
   sections.push({ title: '推荐', shows: result.books.map(toShow) });
   return {
