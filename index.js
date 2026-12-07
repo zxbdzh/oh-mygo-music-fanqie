@@ -10480,6 +10480,26 @@ async function discoverSection(tab, { oneRow = false, filters = [] } = {}) {
     filters
   };
 }
+async function rankSection({ oneRow = false } = {}) {
+  const res = await fetch("https://fanqienovel.com/api/rank/list", {
+    headers: { "User-Agent": "Mozilla/5.0", Referer: "https://fanqienovel.com/rank" }
+  });
+  if (!res.ok) throw failure2("unavailable", `\u699C\u5355\u63A5\u53E3 HTTP ${res.status}`);
+  const body = await res.json();
+  const list = Array.isArray(body && body.data && body.data.list) ? body.data.list : [];
+  return {
+    title: "\u699C\u5355",
+    shows: list.map((book) => ({
+      id: String(book.bookId || ""),
+      name: book.bookName || "",
+      imageUrl: book.thumbUri || "",
+      description: book.abstract || "",
+      publisher: book.author || ""
+    })).filter((show2) => show2.id && show2.name),
+    oneRow,
+    morePage: oneRow ? "rank" : ""
+  };
+}
 async function browse({ page }) {
   if (page === "shelf") {
     if (!signedIn()) {
@@ -10496,6 +10516,17 @@ async function browse({ page }) {
       };
     } catch (err2) {
       return { title: "\u6211\u7684\u4E66\u67B6", sections: [{ empty: err2.message || "\u8BFB\u53D6\u4E66\u67B6\u5931\u8D25" }] };
+    }
+  }
+  if (page === "rank") {
+    try {
+      const section = await rankSection();
+      return {
+        title: "\u699C\u5355",
+        sections: section.shows.length ? [section] : [{ empty: "\u699C\u5355\u6682\u65F6\u6CA1\u6709\u5185\u5BB9" }]
+      };
+    } catch (err2) {
+      return { title: "\u699C\u5355", sections: [{ empty: err2.message || "\u8BFB\u53D6\u699C\u5355\u5931\u8D25" }] };
     }
   }
   if (page === "discover" || page.startsWith("discover:")) {
@@ -10519,6 +10550,8 @@ async function browse({ page }) {
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null))
   )).filter((section) => section && section.shows.length > 0);
   if (tabs.length === 0) throw failure2("unavailable", "\u4E66\u57CE\u6682\u65F6\u6CA1\u6709\u8FD4\u56DE\u5185\u5BB9");
+  const rank2 = await rankSection({ oneRow: true }).catch(() => null);
+  if (rank2 && rank2.shows.length > 0) tabs.push(rank2);
   sections.push(...tabs);
   return {
     title: "\u756A\u8304\u5C0F\u8BF4",

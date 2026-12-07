@@ -315,6 +315,31 @@ async function discoverSection(tab, { oneRow = false, filters = [] } = {}) {
   };
 }
 
+// 榜单是网页公开接口，字段用 camelCase；登录与否都能取到默认总榜。
+// 它只挂在 fanqienovel.com 上，不在客户端的 API 域名里，所以直接 fetch。
+async function rankSection({ oneRow = false } = {}) {
+  const res = await fetch('https://fanqienovel.com/api/rank/list', {
+    headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://fanqienovel.com/rank' },
+  });
+  if (!res.ok) throw failure('unavailable', `榜单接口 HTTP ${res.status}`);
+  const body = await res.json();
+  const list = Array.isArray(body && body.data && body.data.list) ? body.data.list : [];
+  return {
+    title: '榜单',
+    shows: list
+      .map((book) => ({
+        id: String(book.bookId || ''),
+        name: book.bookName || '',
+        imageUrl: book.thumbUri || '',
+        description: book.abstract || '',
+        publisher: book.author || '',
+      }))
+      .filter((show) => show.id && show.name),
+    oneRow,
+    morePage: oneRow ? 'rank' : '',
+  };
+}
+
 export async function browse({ page }) {
   if (page === 'shelf') {
     if (!signedIn()) {
@@ -332,6 +357,17 @@ export async function browse({ page }) {
     } catch (err) {
       // 书架读失败时把原因留在页面上，不把导航整页打空。
       return { title: '我的书架', sections: [{ empty: err.message || '读取书架失败' }] };
+    }
+  }
+  if (page === 'rank') {
+    try {
+      const section = await rankSection();
+      return {
+        title: '榜单',
+        sections: section.shows.length ? [section] : [{ empty: '榜单暂时没有内容' }],
+      };
+    } catch (err) {
+      return { title: '榜单', sections: [{ empty: err.message || '读取榜单失败' }] };
     }
   }
   if (page === 'discover' || page.startsWith('discover:')) {
@@ -359,6 +395,9 @@ export async function browse({ page }) {
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null)),
   )).filter((section) => section && section.shows.length > 0);
   if (tabs.length === 0) throw failure('unavailable', '书城暂时没有返回内容');
+  // 榜单失败不影响首页主体，静默跳过。
+  const rank = await rankSection({ oneRow: true }).catch(() => null);
+  if (rank && rank.shows.length > 0) tabs.push(rank);
   sections.push(...tabs);
   return {
     title: '番茄小说',

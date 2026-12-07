@@ -108,6 +108,20 @@ const CATALOG_BODY = {
   },
 };
 
+const RANK_BODY = {
+  data: {
+    list: [
+      {
+        bookId: '9101',
+        bookName: '榜首小说',
+        thumbUri: 'https://img.example/rank.jpg',
+        abstract: '榜首简介',
+        author: '作者乙',
+      },
+    ],
+  },
+};
+
 function playinfoBody() {
   const model = {
     video_duration: 600,
@@ -534,6 +548,33 @@ test('home shows the listening tabs one row at a time', async () => {
   assert.deepEqual(titles, ['听书', '经典', '知识', '推荐']);
   assert.equal(page.sections[0].oneRow, true);
   assert.equal(page.sections[0].morePage, 'discover:5');
+});
+
+test('home ends with the web rank, which has its own page', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({
+      '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+      '/api/rank/list': () => json(RANK_BODY),
+    }),
+  );
+  const home = await plugin.browse({ page: 'home' });
+  const rank = home.sections.find((section) => section.title === '榜单');
+  assert.equal(rank.shows[0].name, '榜首小说');
+  assert.equal(rank.morePage, 'rank');
+  const page = await plugin.browse({ page: 'rank' });
+  assert.equal(page.sections[0].shows[0].id, '9101');
+  assert.equal(page.sections[0].oneRow, false);
+});
+
+test('a failed rank does not break home', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({ '/bookmall/tab/v': () => json(BOOKMALL_BODY) }),
+  );
+  // 未注册的 /api/rank/list 会抛错，首页应静默跳过榜单区块。
+  const page = await plugin.browse({ page: 'home' });
+  assert.equal(page.sections.some((section) => section.title === '榜单'), false);
 });
 
 
