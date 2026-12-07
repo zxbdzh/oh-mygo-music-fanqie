@@ -3954,7 +3954,7 @@ function pkcs7Unpad(data) {
   }
   return data.subarray(0, data.length - pad);
 }
-function cbc(algorithm, key, iv, decrypting) {
+function cbc(algorithm, key, iv, decrypting2) {
   if (!/^aes-(128|192|256)-cbc$/.test(String(algorithm))) {
     throw new Error("unsupported cipher: " + algorithm);
   }
@@ -3975,7 +3975,7 @@ function cbc(algorithm, key, iv, decrypting) {
       if (finished) throw new Error("cipher already finalized");
       finished = true;
       let data = concat(chunks);
-      if (decrypting) {
+      if (decrypting2) {
         if (data.length % 16 !== 0) throw new Error("ciphertext length is not a multiple of 16");
         let out = import_buffer2.Buffer.from(op.decrypt(data));
         if (autoPadding) out = pkcs7Unpad(out);
@@ -10910,13 +10910,22 @@ async function runDecryptor(info, out) {
     throw err2;
   }
 }
+var decrypting = /* @__PURE__ */ new Map();
+function decryptOnce(info, out) {
+  let run = decrypting.get(out);
+  if (!run) {
+    run = runDecryptor(info, out).finally(() => decrypting.delete(out));
+    decrypting.set(out, run);
+  }
+  return run;
+}
 async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
   const tone = toneSetting(bookId);
   const q = quality === "standard" || quality === "lossless" ? quality : "high";
   const out = cachePath(bookId, itemId, `${tone}.${q}`);
   const info = await audioInfo(bookId, itemId, tone, q);
-  const result = await runDecryptor(info, out);
+  const result = await decryptOnce(info, out);
   return {
     url: fileURL(out),
     type: "m4a",

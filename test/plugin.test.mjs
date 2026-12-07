@@ -245,6 +245,39 @@ test('stream surfaces a decryptor failure with its code', async () => {
   });
 });
 
+// 预取和播放会同时要同一章：只能跑一个解压器，否则半截缓存会被当成完成。
+test('stream shares one decryptor run for concurrent requests', async () => {
+  const host = makeHost();
+  const plugin = await load(
+    host,
+    makeFetch({ '/audio/playinfo/': () => json(playinfoBody()) }),
+  );
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  let runs = 0;
+  host.spawn = () => {
+    runs++;
+    return {
+      write() {},
+      closeStdin() {},
+      kill() {},
+      errorOutput: () => '',
+      readLine: async () => {
+        await gate;
+        return JSON.stringify({ ok: true, bytes: 4321 });
+      },
+    };
+  };
+  const first = plugin.stream({ id: '9001-8001' });
+  const second = plugin.stream({ id: '9001-8001' });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(runs, 1);
+  release();
+  const [a, b] = await Promise.all([first, second]);
+  assert.equal(a.url, b.url);
+  assert.equal(runs, 1);
+});
+
 test('lyrics turns speech_text into LRC', async () => {
   const host = makeHost();
   const speech = {

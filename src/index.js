@@ -845,6 +845,19 @@ async function runDecryptor(info, out) {
   }
 }
 
+// 同一章可能被并发取流（预取和播放各来一次）。两个解压器写同一个缓存文件时，
+// 后到的 --if-exists 会把写到一半的文件当成完成，宿主解码就会缺 moov 而失败。
+const decrypting = new Map();
+
+function decryptOnce(info, out) {
+  let run = decrypting.get(out);
+  if (!run) {
+    run = runDecryptor(info, out).finally(() => decrypting.delete(out));
+    decrypting.set(out, run);
+  }
+  return run;
+}
+
 export async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
   const tone = toneSetting(bookId);
@@ -852,7 +865,7 @@ export async function stream({ id, quality }) {
   const q = quality === 'standard' || quality === 'lossless' ? quality : 'high';
   const out = cachePath(bookId, itemId, `${tone}.${q}`);
   const info = await audioInfo(bookId, itemId, tone, q);
-  const result = await runDecryptor(info, out);
+  const result = await decryptOnce(info, out);
   return {
     url: fileURL(out),
     type: 'm4a',
