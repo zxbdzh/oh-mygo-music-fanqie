@@ -173,6 +173,26 @@ test('show pages chapters and encodes episode ids', async () => {
   assert.equal(page.more, false);
 });
 
+test('show marks the chapter last heard and starts it where it was', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      '/bookshelf/info': () => json({ code: 0, data: { book_shelf_info: [] } }),
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '9001', item_id: '8001', read_progress: 5000, read_timestamp: 1700000000 }] }),
+    }),
+  );
+  const page = await plugin.show({ id: '9001', offset: 0 });
+  assert.match(page.show.description, /上次听到 第一章 · 1:40/);
+  const episode = page.episodes.find((item) => item.id === '9001-8001');
+  // 900 字 ÷ 4.5 字/秒 = 200 秒，半程即 100 秒。
+  assert.equal(episode.startAt, 100000);
+  assert.match(episode.name, /^继续 1:40 ｜ 第一章/);
+  // 没听过的章不带续播点。
+  assert.equal(page.episodes.find((item) => item.id === '9001-8002').startAt, undefined);
+});
+
 test('suggest returns the service word list', async () => {
   const host = makeHost();
   const plugin = await load(

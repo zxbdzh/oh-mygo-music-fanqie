@@ -10663,30 +10663,58 @@ async function relatedShows(book, bookId) {
   add(recommended && recommended.books);
   return out.slice(0, 12);
 }
+function lastHeardOf(bookId, chapters, rows) {
+  const local = readProgress().books[String(bookId)] || null;
+  const row = (rows || []).find((item) => String(item.book_id) === String(bookId)) || null;
+  const localAt = Number(local && local.at) || 0;
+  const serverAt = Number(row && row.read_timestamp) * 1e3 || 0;
+  if (local && local.itemId && localAt >= serverAt) {
+    return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0) };
+  }
+  if (!row) return null;
+  const chapter = chapters.find((item) => String(item.itemId) === String(row.item_id));
+  if (!chapter) return null;
+  return {
+    itemId: String(row.item_id),
+    position: readProgressToPosition(row.read_progress, estimateDuration(chapter))
+  };
+}
 async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
-  const [result, onShelf] = await Promise.all([
+  const [result, onShelf, progressRows] = await Promise.all([
     withClient((c) => c.catalog(bookId)),
-    signedIn() ? shelfBookIds().catch(() => /* @__PURE__ */ new Set()) : /* @__PURE__ */ new Set()
+    signedIn() ? shelfBookIds().catch(() => /* @__PURE__ */ new Set()) : /* @__PURE__ */ new Set(),
+    signedIn() ? recentProgress().catch(() => []) : []
   ]);
   catalogues.set(bookId, Promise.resolve(result));
   const book = result.book || { bookId, title: "" };
+  const heard = lastHeardOf(bookId, result.chapters, progressRows);
+  const heardChapter = heard ? result.chapters.find((item) => String(item.itemId) === heard.itemId) : null;
+  const heardLine = heardChapter ? [`\u4E0A\u6B21\u542C\u5230 ${heardChapter.title || "\u8FD9\u4E00\u7AE0"}`, heard.position > 0 ? clockText(heard.position) : ""].filter(Boolean).join(" \xB7 ") : "";
   const meta = {
     id: bookId,
     name: book.title,
     imageUrl: book.coverUrl || book.coverUrlHd,
-    description: showDescription(book),
+    description: [heardLine, showDescription(book)].filter(Boolean).join("\n"),
     publisher: book.author,
     episodeCount: result.chapters.length,
     subscribed: onShelf.has(bookId)
   };
   showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
+  const episodes = slice.map((ch) => toEpisode(bookId, ch, meta));
+  if (heard) {
+    for (const episode of episodes) {
+      if (episode.id !== episodeId(bookId, heard.itemId)) continue;
+      if (heard.position > 0) episode.name = `\u7EE7\u7EED ${clockText(heard.position)} \uFF5C ${episode.name}`;
+      episode.startAt = heard.position;
+    }
+  }
   const related = start === 0 ? await relatedShows(book, bookId) : [];
   return {
     show: meta,
-    episodes: slice.map((ch) => toEpisode(bookId, ch, meta)),
+    episodes,
     related,
     more: start + PAGE_SIZE < result.chapters.length
   };

@@ -529,33 +529,74 @@ async function relatedShows(book, bookId) {
   return out.slice(0, 12);
 }
 
+// 详情页的续播点：官方进度（跨设备）和本地秒级记录取更新的那条。
+function lastHeardOf(bookId, chapters, rows) {
+  const local = readProgress().books[String(bookId)] || null;
+  const row = (rows || []).find((item) => String(item.book_id) === String(bookId)) || null;
+  const localAt = Number(local && local.at) || 0;
+  const serverAt = Number(row && row.read_timestamp) * 1000 || 0;
+  if (local && local.itemId && localAt >= serverAt) {
+    return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0) };
+  }
+  if (!row) return null;
+  const chapter = chapters.find((item) => String(item.itemId) === String(row.item_id));
+  if (!chapter) return null;
+  // 官方只有章内万分比，按估算的章长换回秒。
+  return {
+    itemId: String(row.item_id),
+    position: readProgressToPosition(row.read_progress, estimateDuration(chapter)),
+  };
+}
+
 export async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
   // 目录和「是否已在书架」并行取；未登录时后者直接跳过。
-  const [result, onShelf] = await Promise.all([
+  // 目录、书架状态和进度并行取；进度用来在节目列表里标出上次听到的章。
+  const [result, onShelf, progressRows] = await Promise.all([
     withClient((c) => c.catalog(bookId)),
     signedIn() ? shelfBookIds().catch(() => new Set()) : new Set(),
+    signedIn() ? recentProgress().catch(() => []) : [],
   ]);
   // 播放结束要按章序号回传进度，目录先留在内存里，避免再请求一次。
   catalogues.set(bookId, Promise.resolve(result));
   const book = result.book || { bookId, title: '' };
+  const heard = lastHeardOf(bookId, result.chapters, progressRows);
+  const heardChapter = heard
+    ? result.chapters.find((item) => String(item.itemId) === heard.itemId)
+    : null;
+  // 上次听到的位置放在简介第一行，进详情页就能看到；章节行里还会标一次。
+  const heardLine = heardChapter
+    ? [`上次听到 ${heardChapter.title || '这一章'}`, heard.position > 0 ? clockText(heard.position) : '']
+        .filter(Boolean)
+        .join(' · ')
+    : '';
   const meta = {
     id: bookId,
     name: book.title,
     imageUrl: book.coverUrl || book.coverUrlHd,
-    description: showDescription(book),
+    description: [heardLine, showDescription(book)].filter(Boolean).join('\n'),
     publisher: book.author,
     episodeCount: result.chapters.length,
     subscribed: onShelf.has(bookId),
   };
   showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
+  // 标在真实的章节条目上：带 StartAt，宿主点它就从上次的秒数接着放。
+  const episodes = slice.map((ch) => toEpisode(bookId, ch, meta));
+  if (heard) {
+    for (const episode of episodes) {
+      if (episode.id !== episodeId(bookId, heard.itemId)) continue;
+      // 标记放最前面：章节标题较长时右侧会被截断，续播时间要一眼可见。
+      if (heard.position > 0) episode.name = `继续 ${clockText(heard.position)} ｜ ${episode.name}`;
+      episode.startAt = heard.position;
+    }
+  }
   // 相关推荐只在首屏取一次，翻目录不再重复请求。
   const related = start === 0 ? await relatedShows(book, bookId) : [];
   return {
     show: meta,
-    episodes: slice.map((ch) => toEpisode(bookId, ch, meta)),
+    episodes,
     related,
     more: start + PAGE_SIZE < result.chapters.length,
   };
