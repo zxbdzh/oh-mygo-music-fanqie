@@ -1,4 +1,4 @@
-# 从 GitHub Release 下载专有解密器并校验 sha256。
+﻿# 从 GitHub Release 下载专有解密器并校验 sha256。
 # ADR-0001：源码不进公开仓库，仓库只保留本脚本与校验和清单。
 param(
   [string]$Version = "0.1.1",
@@ -14,13 +14,16 @@ $ext = if ($os -eq "win") { ".exe" } else { "" }
 $name = "fanqie-audio-$os-$arch$ext"
 
 $root = Split-Path $PSScriptRoot -Parent
-$dest = Join-Path $root "bin" "fanqie-audio$ext"
+$dest = Join-Path (Join-Path $root "bin") "fanqie-audio$ext"
 $url = "https://github.com/$Repo/releases/download/v$Version/$name"
 $sums = Join-Path $PSScriptRoot "decryptor-sha256.txt"
 
 New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null
 Write-Host "下载 $url"
-Invoke-WebRequest -Uri $url -OutFile $dest
+# Windows PowerShell 5.1 不读 HTTPS_PROXY 环境变量，需显式传 -Proxy
+$iwr = @{ Uri = $url; OutFile = $dest; UseBasicParsing = $true }
+if ($env:HTTPS_PROXY) { $iwr.Proxy = $env:HTTPS_PROXY }
+Invoke-WebRequest @iwr
 
 # 清单格式：<sha256>  <文件名>，与 sha256sum 兼容；# 开头为注释
 $expected = Get-Content $sums |
