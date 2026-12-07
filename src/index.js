@@ -313,6 +313,27 @@ async function progressTracks() {
   );
 }
 
+// 书架条目是普通书书号，听书版书号在普通书目录的 related_audio_bookids 里。
+// 我的听书按听书版书号列一行，点开就是真人录音的 001 集；没有听书版的书跳过。
+async function listenShow(book) {
+  const plainId = String(book.book_id);
+  const plain = await catalogueOf(plainId);
+  const audioId = idListOf(plain.book && plain.book.raw && plain.book.raw.related_audio_bookids)[0];
+  if (!audioId) return null;
+  // 听书版目录拿标题、封面和集数；取不到标题时退回普通书的名字。
+  const audio = await catalogueOf(audioId).catch(() => null);
+  const audioBook = (audio && audio.book) || null;
+  return {
+    id: audioId,
+    name: (audioBook && audioBook.title) || book.book_name || '未知书名',
+    imageUrl: (audioBook && (audioBook.coverUrl || audioBook.coverUrlHd)) || book.audio_thumb_uri || book.thumb_url || '',
+    // 进度按听书版书号记，读到哪显示哪；没有进度时退回简介。
+    description: shelfProgressText({ ...book, book_id: audioId }) || book.abstract || '',
+    publisher: book.author || (audioBook && audioBook.author) || '',
+    episodeCount: audio ? audio.chapters.length : 0,
+  };
+}
+
 // 本地和官方各记一份进度，同一本书取更新的那条；首页、我的听书和历史记录共用。
 function mergeTracks(local, remote) {
   const byBook = new Map();
@@ -514,23 +535,20 @@ export async function browse({ page }) {
         : [{ empty: signedIn() ? '还没有收听记录' : '登录番茄后，这里显示全部收听进度' }],
     };
   }
-  // 我的听书：列书架里的听书版书目，一本一行，书名和封面用有人录制的版本。
-  // 书架条目本来就是听书版书号，这里直接用 multidetail 的字段，和「我的书架」分开。
+  // 我的听书：列书架里的听书版书目，一本一行，点开直接进录音版。
+  // 书架条目本身是普通书书号，听书版书号在普通书目录的 related_audio_bookids 里。
   if (page === 'listen') {
     if (!signedIn()) {
       return { title: '我的听书', sections: [{ empty: '登录番茄后，这里显示书架里的听书版' }] };
     }
     try {
       const books = await shelfBooks();
-      const shows = books.map((book) => ({
-        id: String(book.book_id),
-        name: book.book_name || '未知书名',
-        imageUrl: book.thumb_url || book.thumb_url_hd || '',
-        // 进度文案优先展示听到哪，没有进度时退回简介。
-        description: shelfProgressText(book) || book.abstract || '',
-        publisher: book.author || '',
-        episodeCount: Number(book.serial_count) || 0,
-      }));
+      // 每本要多查一次目录，分块并发，单本失败就跳过，不影响整页。
+      const shows = [];
+      for (let i = 0; i < books.length; i += 6) {
+        const batch = await Promise.all(books.slice(i, i + 6).map((book) => listenShow(book).catch(() => null)));
+        shows.push(...batch.filter(Boolean));
+      }
       return {
         title: '我的听书',
         sections: shows.length ? [{ shows }] : [{ empty: '书架里还没有听书版，先去书城添加' }],

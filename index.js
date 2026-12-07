@@ -10537,6 +10537,23 @@ async function progressTracks() {
     })
   );
 }
+async function listenShow(book) {
+  const plainId = String(book.book_id);
+  const plain = await catalogueOf(plainId);
+  const audioId = idListOf(plain.book && plain.book.raw && plain.book.raw.related_audio_bookids)[0];
+  if (!audioId) return null;
+  const audio = await catalogueOf(audioId).catch(() => null);
+  const audioBook = audio && audio.book || null;
+  return {
+    id: audioId,
+    name: audioBook && audioBook.title || book.book_name || "\u672A\u77E5\u4E66\u540D",
+    imageUrl: audioBook && (audioBook.coverUrl || audioBook.coverUrlHd) || book.audio_thumb_uri || book.thumb_url || "",
+    // 进度按听书版书号记，读到哪显示哪；没有进度时退回简介。
+    description: shelfProgressText({ ...book, book_id: audioId }) || book.abstract || "",
+    publisher: book.author || audioBook && audioBook.author || "",
+    episodeCount: audio ? audio.chapters.length : 0
+  };
+}
 function mergeTracks(local, remote) {
   const byBook = /* @__PURE__ */ new Map();
   for (const track of local.concat(remote)) {
@@ -10709,15 +10726,11 @@ async function browse({ page }) {
     }
     try {
       const books = await shelfBooks();
-      const shows = books.map((book) => ({
-        id: String(book.book_id),
-        name: book.book_name || "\u672A\u77E5\u4E66\u540D",
-        imageUrl: book.thumb_url || book.thumb_url_hd || "",
-        // 进度文案优先展示听到哪，没有进度时退回简介。
-        description: shelfProgressText(book) || book.abstract || "",
-        publisher: book.author || "",
-        episodeCount: Number(book.serial_count) || 0
-      }));
+      const shows = [];
+      for (let i = 0; i < books.length; i += 6) {
+        const batch = await Promise.all(books.slice(i, i + 6).map((book) => listenShow(book).catch(() => null)));
+        shows.push(...batch.filter(Boolean));
+      }
       return {
         title: "\u6211\u7684\u542C\u4E66",
         sections: shows.length ? [{ shows }] : [{ empty: "\u4E66\u67B6\u91CC\u8FD8\u6CA1\u6709\u542C\u4E66\u7248\uFF0C\u5148\u53BB\u4E66\u57CE\u6DFB\u52A0" }]

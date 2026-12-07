@@ -562,6 +562,20 @@ test('history plays a text book in its own TTS version', async () => {
 });
 
 test('my listening lists the shelf as audio books, history keeps every book', async () => {
+  // 书架条目是普通书书号，听书版书号从普通书目录的 related_audio_bookids 里拿。
+  const plainShelf = {
+    code: 0,
+    data: {
+      book_info: {
+        book_id: '7056',
+        book_name: '普通书名',
+        book_type: '0',
+        is_ebook: '1',
+        related_audio_bookids: '[7002]',
+      },
+      item_data_list: [{ item_id: '8001', title: '第1章 普通', chapter_word_number: 900 }],
+    },
+  };
   const plugin = await load(
     signedHost(),
     makeFetch({
@@ -575,17 +589,18 @@ test('my listening lists the shelf as audio books, history keeps every book', as
             { book_id: '7001', item_id: '8001', read_progress: 5000, read_timestamp: 1700000000 },
           ],
         }),
-      '/directory/all_items/v': () => json(CATALOG_BODY),
+      '/directory/all_items/v': (url) =>
+        json(String(url).includes('book_id=7002') ? AUDIO_CATALOG : plainShelf),
     }),
   );
   const listen = await plugin.browse({ page: 'listen' });
   assert.equal(listen.title, '我的听书');
   const shows = listen.sections[0].shows;
-  // 我的听书直接列书架里的听书版书目，一本一行，用 multidetail 的书名和封面。
+  // 我的听书列听书版书号，点开就是真人录音的集数，不是普通书的章节。
   assert.equal(shows.length, 1);
-  assert.equal(shows[0].id, '7056');
-  assert.equal(shows[0].name, '听书版遮天');
-  assert.equal(shows[0].imageUrl, 'https://img.example/shelf.jpg');
+  assert.equal(shows[0].id, '7002');
+  assert.equal(shows[0].name, '音频版');
+  assert.equal(shows[0].episodeCount, 3);
   const history = await plugin.browse({ page: 'history' });
   assert.equal(history.title, '历史记录');
   // 普通书和听书版各留各的进度，不合并、也不换版本。
