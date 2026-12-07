@@ -10462,7 +10462,12 @@ async function audioEditionOf(book, chapters) {
   return (sameName || nearby || {}).audio || null;
 }
 function chapterTitle(title) {
-  return String(title || "").replace(/^第[0-9零一二三四五六七八九十百千两]+[章话回节]\s*/, "").replace(/^\d+\s*集\s*/, "").trim();
+  return String(title || "").replace(/^第[0-9零一二三四五六七八九十百千两]+[章话回节]\s*/, "").replace(/^\d+\s*集\s*/, "").replace(/^\d+\s+/, "").trim();
+}
+function shareOf(chapter, position) {
+  const total = estimateDuration(chapter);
+  if (!(total > 0)) return 0;
+  return Math.min(0.999, Math.max(0, Number(position) / total));
 }
 function audioChapterFor(chapters, textChapter, readProgress2) {
   const wanted = chapterTitle(textChapter.title);
@@ -10723,14 +10728,15 @@ function lastHeardOf(bookId, chapters, rows) {
   const localAt = Number(local && local.at) || 0;
   const serverAt = Number(row && row.read_timestamp) * 1e3 || 0;
   if (local && local.itemId && localAt >= serverAt) {
-    return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0) };
+    return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0), at: localAt };
   }
   if (!row) return null;
   const chapter = chapters.find((item) => String(item.itemId) === String(row.item_id));
   if (!chapter) return null;
   return {
     itemId: String(row.item_id),
-    position: readProgressToPosition(row.read_progress, estimateDuration(chapter))
+    position: readProgressToPosition(row.read_progress, estimateDuration(chapter)),
+    at: serverAt
   };
 }
 async function show({ id, offset }) {
@@ -10743,25 +10749,55 @@ async function show({ id, offset }) {
   ]);
   catalogues.set(bookId, Promise.resolve(result));
   const book = result.book || { bookId, title: "" };
-  const heard = lastHeardOf(bookId, result.chapters, progressRows);
-  const heardChapter = heard ? result.chapters.find((item) => String(item.itemId) === heard.itemId) : null;
-  const heardLine = heardChapter ? [`\u4E0A\u6B21\u542C\u5230 ${heardChapter.title || "\u8FD9\u4E00\u7AE0"}`, heard.position > 0 ? clockText(heard.position) : ""].filter(Boolean).join(" \xB7 ") : "";
+  const audio = await audioEditionOf(book, result.chapters).catch(() => null);
+  const playable = audio && audio.chapters.length > 0 ? audio : result;
+  const playableBook = playable.book || book;
+  const playableId = String(playableBook.bookId || bookId);
+  if (playable !== result) catalogues.set(playableId, Promise.resolve(playable));
+  const heardText2 = lastHeardOf(bookId, result.chapters, progressRows);
+  const heardAudio = playable === result ? null : lastHeardOf(playableId, playable.chapters, progressRows);
+  const textChapter = heardText2 ? result.chapters.find((item) => String(item.itemId) === heardText2.itemId) : null;
+  const audioChapter = heardAudio ? playable.chapters.find((item) => String(item.itemId) === heardAudio.itemId) : null;
+  let heardChapter = textChapter;
+  let resumeChapter = null;
+  let resumeAt = 0;
+  if (playable === result) {
+    resumeChapter = textChapter;
+    resumeAt = heardText2 ? heardText2.position : 0;
+  } else if (heardAudio && (!heardText2 || heardAudio.at >= heardText2.at)) {
+    resumeChapter = audioChapter;
+    resumeAt = heardAudio.position;
+    heardChapter = audioChapter || textChapter;
+  } else if (textChapter) {
+    const mapped = audioChapterFor(playable.chapters, textChapter, shareOf(textChapter, heardText2.position) * 1e4);
+    if (mapped) {
+      resumeChapter = mapped.chapter;
+      resumeAt = Math.round(mapped.share * estimateDuration(mapped.chapter));
+    }
+  }
+  const heardLine = heardChapter ? [`\u4E0A\u6B21\u542C\u5230 ${heardChapter.title || "\u8FD9\u4E00\u7AE0"}`, resumeAt > 0 ? clockText(resumeAt) : ""].filter(Boolean).join(" \xB7 ") : "";
   const meta = {
     id: bookId,
     name: book.title,
     imageUrl: book.coverUrl || book.coverUrlHd,
     description: [heardLine, showDescription(book)].filter(Boolean).join("\n"),
     publisher: book.author,
-    episodeCount: result.chapters.length,
+    episodeCount: playable.chapters.length,
     subscribed: onShelf.has(bookId)
   };
-  showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
-  const slice = result.chapters.slice(start, start + PAGE_SIZE);
-  const episodes = slice.map((ch) => toEpisode(bookId, ch, meta));
-  if (heard) {
+  const metaInfo = { name: meta.name, imageUrl: meta.imageUrl };
+  showMetas.set(bookId, metaInfo);
+  if (playableId !== bookId) showMetas.set(playableId, metaInfo);
+  const slice = playable.chapters.slice(start, start + PAGE_SIZE);
+  const episodes = slice.map((ch) => {
+    const episode = toEpisode(playableId, ch, meta);
+    if (playableId !== bookId) episode.showId = bookId;
+    return episode;
+  });
+  if (resumeChapter) {
     for (const episode of episodes) {
-      if (episode.id !== episodeId(bookId, heard.itemId)) continue;
-      episode.startAt = heard.position;
+      if (episode.id !== episodeId(playableId, resumeChapter.itemId)) continue;
+      episode.startAt = resumeAt;
       episode.resume = true;
     }
   }
@@ -10770,7 +10806,7 @@ async function show({ id, offset }) {
     show: meta,
     episodes,
     related,
-    more: start + PAGE_SIZE < result.chapters.length
+    more: start + PAGE_SIZE < playable.chapters.length
   };
 }
 async function commentsOf({ kind, id, offset }) {

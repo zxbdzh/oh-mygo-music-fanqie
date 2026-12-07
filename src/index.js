@@ -289,7 +289,15 @@ function chapterTitle(title) {
   return String(title || '')
     .replace(/^第[0-9零一二三四五六七八九十百千两]+[章话回节]\s*/, '')
     .replace(/^\d+\s*集\s*/, '')
+    .replace(/^\d+\s+/, '')
     .trim();
+}
+
+// 章内位置换算成 0–1 的比例，用来跨版本对章。
+function shareOf(chapter, position) {
+  const total = estimateDuration(chapter);
+  if (!(total > 0)) return 0;
+  return Math.min(0.999, Math.max(0, Number(position) / total));
 }
 
 // 音频版常把文字版一章拆成多集（两集同名），按序号直接套会整体错章。
@@ -605,7 +613,7 @@ function lastHeardOf(bookId, chapters, rows) {
   const localAt = Number(local && local.at) || 0;
   const serverAt = Number(row && row.read_timestamp) * 1000 || 0;
   if (local && local.itemId && localAt >= serverAt) {
-    return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0) };
+    return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0), at: localAt };
   }
   if (!row) return null;
   const chapter = chapters.find((item) => String(item.itemId) === String(row.item_id));
@@ -614,6 +622,7 @@ function lastHeardOf(bookId, chapters, rows) {
   return {
     itemId: String(row.item_id),
     position: readProgressToPosition(row.read_progress, estimateDuration(chapter)),
+    at: serverAt,
   };
 }
 
@@ -630,13 +639,44 @@ export async function show({ id, offset }) {
   // 播放结束要按章序号回传进度，目录先留在内存里，避免再请求一次。
   catalogues.set(bookId, Promise.resolve(result));
   const book = result.book || { bookId, title: '' };
-  const heard = lastHeardOf(bookId, result.chapters, progressRows);
-  const heardChapter = heard
-    ? result.chapters.find((item) => String(item.itemId) === heard.itemId)
+  // 文字版只有 TTS 朗读、没有字幕：详情页直接换成同名的音频版目录。
+  const audio = await audioEditionOf(book, result.chapters).catch(() => null);
+  const playable = audio && audio.chapters.length > 0 ? audio : result;
+  const playableBook = playable.book || book;
+  const playableId = String(playableBook.bookId || bookId);
+  if (playable !== result) catalogues.set(playableId, Promise.resolve(playable));
+
+  // 进度可能记在文字版，也可能记在映射后的音频版：两边都查，取更新的。
+  const heardText = lastHeardOf(bookId, result.chapters, progressRows);
+  const heardAudio = playable === result ? null : lastHeardOf(playableId, playable.chapters, progressRows);
+  const textChapter = heardText
+    ? result.chapters.find((item) => String(item.itemId) === heardText.itemId)
     : null;
+  const audioChapter = heardAudio
+    ? playable.chapters.find((item) => String(item.itemId) === heardAudio.itemId)
+    : null;
+  let heardChapter = textChapter;
+  let resumeChapter = null;
+  let resumeAt = 0;
+  if (playable === result) {
+    resumeChapter = textChapter;
+    resumeAt = heardText ? heardText.position : 0;
+  } else if (heardAudio && (!heardText || heardAudio.at >= heardText.at)) {
+    // 音频版自己的进度更新，直接用。
+    resumeChapter = audioChapter;
+    resumeAt = heardAudio.position;
+    heardChapter = audioChapter || textChapter;
+  } else if (textChapter) {
+    // 文字版进度按标题对到音频版；多集时按章内比例落到对应那一集。
+    const mapped = audioChapterFor(playable.chapters, textChapter, shareOf(textChapter, heardText.position) * 10000);
+    if (mapped) {
+      resumeChapter = mapped.chapter;
+      resumeAt = Math.round(mapped.share * estimateDuration(mapped.chapter));
+    }
+  }
   // 上次听到的位置放在简介第一行，进详情页就能看到；章节行里还会标一次。
   const heardLine = heardChapter
-    ? [`上次听到 ${heardChapter.title || '这一章'}`, heard.position > 0 ? clockText(heard.position) : '']
+    ? [`上次听到 ${heardChapter.title || '这一章'}`, resumeAt > 0 ? clockText(resumeAt) : '']
         .filter(Boolean)
         .join(' · ')
     : '';
@@ -646,19 +686,27 @@ export async function show({ id, offset }) {
     imageUrl: book.coverUrl || book.coverUrlHd,
     description: [heardLine, showDescription(book)].filter(Boolean).join('\n'),
     publisher: book.author,
-    episodeCount: result.chapters.length,
+    episodeCount: playable.chapters.length,
     subscribed: onShelf.has(bookId),
   };
-  showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
-  const slice = result.chapters.slice(start, start + PAGE_SIZE);
+  const metaInfo = { name: meta.name, imageUrl: meta.imageUrl };
+  showMetas.set(bookId, metaInfo);
+  if (playableId !== bookId) showMetas.set(playableId, metaInfo);
+  const slice = playable.chapters.slice(start, start + PAGE_SIZE);
   // 标在真实的章节条目上：带 StartAt，宿主点它就从上次的秒数接着放。
-  const episodes = slice.map((ch) => toEpisode(bookId, ch, meta));
-  if (heard) {
+  // 音源播放的是音频版时，章节 id 也换成音频版的，字幕才对得上。
+  const episodes = slice.map((ch) => {
+    const episode = toEpisode(playableId, ch, meta);
+    // 页面仍是文字版时 episode.showId 指回这一页，宿主刷新和「关于本书」才不会丢。
+    if (playableId !== bookId) episode.showId = bookId;
+    return episode;
+  });
+  if (resumeChapter) {
     for (const episode of episodes) {
-      if (episode.id !== episodeId(bookId, heard.itemId)) continue;
+      if (episode.id !== episodeId(playableId, resumeChapter.itemId)) continue;
       // 章节名保持原样：宿主书详情的大按钮直接拿它当续播文案。
       // 位置为 0 也要标出来，切到新章后按钮才继续显示这一章。
-      episode.startAt = heard.position;
+      episode.startAt = resumeAt;
       episode.resume = true;
     }
   }
@@ -668,7 +716,7 @@ export async function show({ id, offset }) {
     show: meta,
     episodes,
     related,
-    more: start + PAGE_SIZE < result.chapters.length,
+    more: start + PAGE_SIZE < playable.chapters.length,
   };
 }
 

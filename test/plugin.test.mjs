@@ -732,6 +732,29 @@ test('a finished chapter moves the listening point to the next one', async () =>
   assert.equal(track.startAt, 0);
 });
 
+test('show plays the audio edition of a text book', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/directory/all_items/v': (url) =>
+        json(String(url).includes('book_id=7001') ? TEXT_CATALOG : AUDIO_CATALOG),
+      '/bookshelf/info': () => json({ code: 0, data: { book_shelf_info: [] } }),
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '7001', item_id: '8002', read_progress: 5000, read_timestamp: 1700000000 }] }),
+    }),
+  );
+  const page = await plugin.show({ id: '7001', offset: 0 });
+  // 页面还是用户点进来的文字版，但章节换成了有字幕的音频版。
+  assert.equal(page.show.name, '文字版');
+  assert.equal(page.episodes.length, 3);
+  assert.equal(page.episodes[0].id, '7002-9001');
+  assert.equal(page.episodes[0].showId, '7001');
+  const resume = page.episodes.find((episode) => episode.resume);
+  assert.equal(resume.id, '7002-9003');
+  assert.equal(resume.name, '003集 乙');
+  assert.equal(resume.startAt, 100000);
+});
+
 test('show marks a book already on the shelf', async () => {
   const plugin = await load(
     signedHost(),
