@@ -10197,6 +10197,10 @@ async function progressByBook() {
   }
   return map;
 }
+async function recentProgress() {
+  const list = await webFetch("/api/reader/book/progress");
+  return (Array.isArray(list) ? list : []).filter((item) => item && item.book_id && String(item.item_id || "0") !== "0").sort((a, b) => Number(b.read_timestamp || 0) - Number(a.read_timestamp || 0));
+}
 async function shelfBooks() {
   const shelf = await webFetch("/reading/bookapi/bookshelf/info/v:version/", { query: SHELF_QUERY });
   const items = Array.isArray(shelf && shelf.book_shelf_info) ? shelf.book_shelf_info : [];
@@ -10424,32 +10428,35 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
 async function remoteContinue() {
   if (!signedIn()) return [];
   try {
-    const books = await shelfBooks();
-    const rows = books.filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== "0").slice(0, 6);
+    const rows = await recentProgress();
     return Promise.all(
-      rows.map(async (book) => {
-        const itemId = String(book.progress.item_id);
-        let duration = 0;
+      rows.map(async (progress2) => {
+        const bookId = String(progress2.book_id);
+        const itemId = String(progress2.item_id);
+        let book = null;
+        let chapter = null;
         try {
-          const chapters = await chaptersOf(String(book.book_id));
-          const chapter = chapters.find((item) => String(item.itemId) === itemId);
-          if (chapter) duration = estimateDuration(chapter);
+          const catalogue = await catalogueOf(bookId);
+          book = catalogue.book;
+          chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
         } catch {
         }
-        const chapterTitle = book.item_show_title || book.title;
-        const order = Number(book.order || book.real_chapter_order);
-        const startAt = readProgressToPosition(book.progress.read_progress, duration);
+        const duration = chapter ? estimateDuration(chapter) : 0;
+        const startAt = readProgressToPosition(progress2.read_progress, duration);
         return {
-          id: episodeId(String(book.book_id), itemId),
-          name: chapterTitle || (order > 0 ? `\u7B2C ${order} \u7AE0` : book.book_name || "\u7EE7\u7EED\u6536\u542C"),
-          showId: String(book.book_id),
+          id: episodeId(bookId, itemId),
+          name: chapter && chapter.title || book && book.title || "\u7EE7\u7EED\u6536\u542C",
+          showId: bookId,
           description: heardText(startAt),
           duration,
-          artists: book.author ? [{ name: book.author }] : [],
-          album: { name: book.book_name || "", imageUrl: book.thumb_url || "" },
+          artists: book && book.author ? [{ name: book.author }] : [],
+          album: {
+            name: book && book.title || "",
+            imageUrl: book && book.coverUrl || ""
+          },
           // 官方位置是章内万分比，按估算的章长换回秒。
           startAt,
-          at: Number(book.progress.read_timestamp) * 1e3 || 0
+          at: Number(progress2.read_timestamp) * 1e3 || 0
         };
       })
     );
@@ -10476,7 +10483,7 @@ function continueTracks() {
       description: heardText(entry.position),
       at: Number(entry.at) || 0
     };
-  }).filter(Boolean).slice(0, 6);
+  }).filter(Boolean).slice(0, 20);
 }
 function shelfProgressText(book) {
   const local = readProgress().books[String(book.book_id)];
@@ -10599,7 +10606,7 @@ async function browse({ page }) {
     const old = byBook.get(String(track.showId));
     if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
   }
-  const keep = [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at)).slice(0, 6);
+  const keep = [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at)).slice(0, 20);
   if (keep.length > 0) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks: keep });
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null))

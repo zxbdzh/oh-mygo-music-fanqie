@@ -132,6 +132,15 @@ async function progressByBook() {
   return map;
 }
 
+// 全部阅读进度（不限书架）：App 的「继续听」按最近阅读排，插件首页也照这个来。
+// 接口只给 book_id/item_id/read_progress/read_timestamp，书名和章节要另查目录。
+export async function recentProgress() {
+  const list = await webFetch('/api/reader/book/progress');
+  return (Array.isArray(list) ? list : [])
+    .filter((item) => item && item.book_id && String(item.item_id || '0') !== '0')
+    .sort((a, b) => Number(b.read_timestamp || 0) - Number(a.read_timestamp || 0));
+}
+
 /**
  * shelfBooks 取书架列表，再用 multidetail 批量补书名和封面。
  * 书架 info 本身只有 id，19 本书也只多一跳，不必逐本查详情。

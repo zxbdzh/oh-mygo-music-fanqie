@@ -17,6 +17,7 @@ import {
   addToShelf,
   removeFromShelf,
   reportProgress,
+  recentProgress,
 } from './web.js';
 
 export { signIn, signOut, account };
@@ -240,42 +241,42 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   return entry;
 }
 
-// 用番茄书架的章级进度补充续播卡；本地已记到秒的书跳过，
-// 保证同一条目不会出现两次，本地位置优先。
+// 用官方的章级进度补充续播卡：数据源是全部阅读进度（不止书架），
+// 书名、章节标题和时长再从目录补，避免只显示书架前几本。
 async function remoteContinue() {
   if (!signedIn()) return [];
   try {
-    const books = await shelfBooks();
-    const rows = books
-      .filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== '0')
-      .slice(0, 6);
+    const rows = await recentProgress();
     return Promise.all(
-      rows.map(async (book) => {
-        const itemId = String(book.progress.item_id);
-        // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
-        let duration = 0;
+      rows.map(async (progress) => {
+        const bookId = String(progress.book_id);
+        const itemId = String(progress.item_id);
+        let book = null;
+        let chapter = null;
         try {
-          const chapters = await chaptersOf(String(book.book_id));
-          const chapter = chapters.find((item) => String(item.itemId) === itemId);
-          if (chapter) duration = estimateDuration(chapter);
+          const catalogue = await catalogueOf(bookId);
+          book = catalogue.book;
+          chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
         } catch {
           /* 目录取不到就留空，不影响续播 */
         }
-        // 官方 progress.index 实测恒为 0，不能再当章序用。
-        const chapterTitle = book.item_show_title || book.title;
-        const order = Number(book.order || book.real_chapter_order);
-        const startAt = readProgressToPosition(book.progress.read_progress, duration);
+        // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
+        const duration = chapter ? estimateDuration(chapter) : 0;
+        const startAt = readProgressToPosition(progress.read_progress, duration);
         return {
-          id: episodeId(String(book.book_id), itemId),
-          name: chapterTitle || (order > 0 ? `第 ${order} 章` : book.book_name || '继续收听'),
-          showId: String(book.book_id),
+          id: episodeId(bookId, itemId),
+          name: (chapter && chapter.title) || (book && book.title) || '继续收听',
+          showId: bookId,
           description: heardText(startAt),
           duration,
-          artists: book.author ? [{ name: book.author }] : [],
-          album: { name: book.book_name || '', imageUrl: book.thumb_url || '' },
+          artists: book && book.author ? [{ name: book.author }] : [],
+          album: {
+            name: (book && book.title) || '',
+            imageUrl: (book && book.coverUrl) || '',
+          },
           // 官方位置是章内万分比，按估算的章长换回秒。
           startAt,
-          at: Number(book.progress.read_timestamp) * 1000 || 0,
+          at: Number(progress.read_timestamp) * 1000 || 0,
         };
       }),
     );
@@ -309,7 +310,7 @@ function continueTracks() {
       };
     })
     .filter(Boolean)
-    .slice(0, 6);
+    .slice(0, 20);
 }
 
 // 书架文案：本地进度更新时优先用它，能显示比番茄更细的秒数。
@@ -456,7 +457,7 @@ export async function browse({ page }) {
   }
   const keep = [...byBook.values()]
     .sort((a, b) => Number(b.at) - Number(a.at))
-    .slice(0, 6);
+    .slice(0, 20);
   if (keep.length > 0) sections.push({ title: '继续收听', tracks: keep });
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null)),
