@@ -745,14 +745,15 @@ function chaptersOf(bookId) {
   return catalogueOf(bookId).then((result) => result.chapters);
 }
 
-// 把播放秒数换算成官方的章内文字位置并回传；官方 index 恒为 0，仍按章序传。
+// 把播放秒数换算成官方的章内文字位置并回传。
+// 官方 index 是章内段/页序号，MuMu 实测 App 恒写 0；传章节序号会让官方定位错乱。
 async function reportBookProgress(bookId, itemId, position, duration) {
   if (!signedIn() || !(position > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
-    const index = chapters.findIndex((chapter) => String(chapter.itemId) === String(itemId));
-    if (index < 0) return;
-    await reportProgress(bookId, itemId, index, positionToReadProgress(position, duration));
+    // 只校验这一章属于本书，避免把别书的 item 写进这本书。
+    if (!chapters.some((chapter) => String(chapter.itemId) === String(itemId))) return;
+    await reportProgress(bookId, itemId, 0, positionToReadProgress(position, duration));
   } catch {
     /* 回传失败不影响本地播放 */
   }

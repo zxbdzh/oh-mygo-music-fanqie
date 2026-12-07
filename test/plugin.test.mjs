@@ -364,7 +364,7 @@ test('subscribeShow writes the book to the shelf', async () => {
   assert.equal(JSON.parse(calls[1].init.body).identify_data[0].remove_type, 1);
 });
 
-test('stopped reports the chapter index once signed in', async () => {
+test('stopped reports progress with index 0 once signed in', async () => {
   let reported = '';
   let method = '';
   const plugin = await load(
@@ -381,7 +381,8 @@ test('stopped reports the chapter index once signed in', async () => {
   await plugin.stopped({ id: '9001-8002', heard: 5000, duration: 9000, finished: false });
   assert.match(reported, /book_id=9001/);
   assert.match(reported, /item_id=8002/);
-  assert.match(reported, /index=1/);
+  // 实测官方 App 上报的 index 恒为 0（章内段/页序号），不是章节序号。
+  assert.match(reported, /index=0/);
   // 官方上报必须是 POST；GET 会落到网页 404。
   assert.equal(method, 'POST');
   // 官方 read_progress 是章内文字位置：5 秒 × 4.5 字/秒 ≈ 23 字。

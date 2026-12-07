@@ -10834,9 +10834,8 @@ async function reportBookProgress(bookId, itemId, position, duration) {
   if (!signedIn() || !(position > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
-    const index = chapters.findIndex((chapter) => String(chapter.itemId) === String(itemId));
-    if (index < 0) return;
-    await reportProgress(bookId, itemId, index, positionToReadProgress(position, duration));
+    if (!chapters.some((chapter) => String(chapter.itemId) === String(itemId))) return;
+    await reportProgress(bookId, itemId, 0, positionToReadProgress(position, duration));
   } catch {
   }
 }
