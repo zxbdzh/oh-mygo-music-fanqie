@@ -10425,41 +10425,52 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   writeProgress(progress2.books, [bookId, ...progress2.order.filter((id) => id !== bookId)]);
   return entry;
 }
+async function progressTracks() {
+  const rows = await recentProgress();
+  return Promise.all(
+    rows.map(async (progress2) => {
+      const bookId = String(progress2.book_id);
+      const itemId = String(progress2.item_id);
+      let book = null;
+      let chapter = null;
+      try {
+        const catalogue = await catalogueOf(bookId);
+        book = catalogue.book;
+        chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
+      } catch {
+      }
+      const duration = chapter ? estimateDuration(chapter) : 0;
+      const startAt = readProgressToPosition(progress2.read_progress, duration);
+      return {
+        id: episodeId(bookId, itemId),
+        name: chapter && chapter.title || book && book.title || "\u7EE7\u7EED\u6536\u542C",
+        showId: bookId,
+        description: heardText(startAt),
+        duration,
+        artists: book && book.author ? [{ name: book.author }] : [],
+        album: {
+          name: book && book.title || "",
+          imageUrl: book && book.coverUrl || ""
+        },
+        // 官方位置是章内万分比，按估算的章长换回秒。
+        startAt,
+        at: Number(progress2.read_timestamp) * 1e3 || 0
+      };
+    })
+  );
+}
+function mergeTracks(local, remote) {
+  const byBook = /* @__PURE__ */ new Map();
+  for (const track of local.concat(remote)) {
+    const old = byBook.get(String(track.showId));
+    if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
+  }
+  return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
+}
 async function remoteContinue() {
   if (!signedIn()) return [];
   try {
-    const rows = await recentProgress();
-    return Promise.all(
-      rows.map(async (progress2) => {
-        const bookId = String(progress2.book_id);
-        const itemId = String(progress2.item_id);
-        let book = null;
-        let chapter = null;
-        try {
-          const catalogue = await catalogueOf(bookId);
-          book = catalogue.book;
-          chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
-        } catch {
-        }
-        const duration = chapter ? estimateDuration(chapter) : 0;
-        const startAt = readProgressToPosition(progress2.read_progress, duration);
-        return {
-          id: episodeId(bookId, itemId),
-          name: chapter && chapter.title || book && book.title || "\u7EE7\u7EED\u6536\u542C",
-          showId: bookId,
-          description: heardText(startAt),
-          duration,
-          artists: book && book.author ? [{ name: book.author }] : [],
-          album: {
-            name: book && book.title || "",
-            imageUrl: book && book.coverUrl || ""
-          },
-          // 官方位置是章内万分比，按估算的章长换回秒。
-          startAt,
-          at: Number(progress2.read_timestamp) * 1e3 || 0
-        };
-      })
-    );
+    return await progressTracks();
   } catch (err2) {
     console.error("fanqie continue failed:", err2 && err2.code, err2 && err2.message);
     return [];
@@ -10475,7 +10486,6 @@ function continueTracks() {
       id: episodeId(bookId, entry.itemId),
       name: entry.title || "\u7EE7\u7EED\u6536\u542C",
       showId: String(bookId),
-      description: "",
       duration: Number(entry.duration) || 0,
       artists: entry.bookName ? [{ name: entry.bookName }] : [],
       album: { name: entry.bookName || "", imageUrl: entry.cover || "" },
@@ -10599,14 +10609,24 @@ async function browse({ page }) {
       };
     }
   }
-  const sections = [];
-  const local = continueTracks();
-  const byBook = /* @__PURE__ */ new Map();
-  for (const track of local.concat(await remoteContinue())) {
-    const old = byBook.get(String(track.showId));
-    if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
+  if (page === "history") {
+    let tracks = continueTracks();
+    if (signedIn()) {
+      try {
+        tracks = mergeTracks(tracks, await progressTracks());
+      } catch (err2) {
+        if (tracks.length === 0) {
+          return { title: "\u542C\u4E66\u5386\u53F2", sections: [{ empty: err2.message || "\u8BFB\u53D6\u542C\u4E66\u5386\u53F2\u5931\u8D25" }] };
+        }
+      }
+    }
+    return {
+      title: "\u542C\u4E66\u5386\u53F2",
+      sections: tracks.length ? [{ tracks }] : [{ empty: signedIn() ? "\u8FD8\u6CA1\u6709\u542C\u4E66\u8BB0\u5F55" : "\u767B\u5F55\u756A\u8304\u540E\uFF0C\u8FD9\u91CC\u663E\u793A\u5168\u90E8\u542C\u4E66\u8FDB\u5EA6" }]
+    };
   }
-  const keep = [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at)).slice(0, 20);
+  const sections = [];
+  const keep = mergeTracks(continueTracks(), await remoteContinue()).slice(0, 20);
   if (keep.length > 0) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks: keep });
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null))

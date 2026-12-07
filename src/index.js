@@ -241,45 +241,61 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   return entry;
 }
 
+// 官方全量进度映射成可播放条目：数据源不止书架，书名、章节标题和时长从目录补。
+// 听书历史页需要把失败显示出来，所以这里不吞错误，首页的 remoteContinue 再兜底。
+async function progressTracks() {
+  const rows = await recentProgress();
+  return Promise.all(
+    rows.map(async (progress) => {
+      const bookId = String(progress.book_id);
+      const itemId = String(progress.item_id);
+      let book = null;
+      let chapter = null;
+      try {
+        const catalogue = await catalogueOf(bookId);
+        book = catalogue.book;
+        chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
+      } catch {
+        /* 目录取不到就留空，不影响续播 */
+      }
+      // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
+      const duration = chapter ? estimateDuration(chapter) : 0;
+      const startAt = readProgressToPosition(progress.read_progress, duration);
+      return {
+        id: episodeId(bookId, itemId),
+        name: (chapter && chapter.title) || (book && book.title) || '继续收听',
+        showId: bookId,
+        description: heardText(startAt),
+        duration,
+        artists: book && book.author ? [{ name: book.author }] : [],
+        album: {
+          name: (book && book.title) || '',
+          imageUrl: (book && book.coverUrl) || '',
+        },
+        // 官方位置是章内万分比，按估算的章长换回秒。
+        startAt,
+        at: Number(progress.read_timestamp) * 1000 || 0,
+      };
+    }),
+  );
+}
+
+// 本地和官方各记一份进度，同一本书取更新的那条；首页和听书历史共用。
+function mergeTracks(local, remote) {
+  const byBook = new Map();
+  for (const track of local.concat(remote)) {
+    const old = byBook.get(String(track.showId));
+    if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
+  }
+  return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
+}
+
 // 用官方的章级进度补充续播卡：数据源是全部阅读进度（不止书架），
 // 书名、章节标题和时长再从目录补，避免只显示书架前几本。
 async function remoteContinue() {
   if (!signedIn()) return [];
   try {
-    const rows = await recentProgress();
-    return Promise.all(
-      rows.map(async (progress) => {
-        const bookId = String(progress.book_id);
-        const itemId = String(progress.item_id);
-        let book = null;
-        let chapter = null;
-        try {
-          const catalogue = await catalogueOf(bookId);
-          book = catalogue.book;
-          chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
-        } catch {
-          /* 目录取不到就留空，不影响续播 */
-        }
-        // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
-        const duration = chapter ? estimateDuration(chapter) : 0;
-        const startAt = readProgressToPosition(progress.read_progress, duration);
-        return {
-          id: episodeId(bookId, itemId),
-          name: (chapter && chapter.title) || (book && book.title) || '继续收听',
-          showId: bookId,
-          description: heardText(startAt),
-          duration,
-          artists: book && book.author ? [{ name: book.author }] : [],
-          album: {
-            name: (book && book.title) || '',
-            imageUrl: (book && book.coverUrl) || '',
-          },
-          // 官方位置是章内万分比，按估算的章长换回秒。
-          startAt,
-          at: Number(progress.read_timestamp) * 1000 || 0,
-        };
-      }),
-    );
+    return await progressTracks();
   } catch (err) {
     // 远端进度拿不到时首页照常显示推荐；把原因留在控制台便于排查。
     console.error('fanqie continue failed:', err && err.code, err && err.message);
@@ -300,7 +316,6 @@ function continueTracks() {
         id: episodeId(bookId, entry.itemId),
         name: entry.title || '继续收听',
         showId: String(bookId),
-        description: '',
         duration: Number(entry.duration) || 0,
         artists: entry.bookName ? [{ name: entry.bookName }] : [],
         album: { name: entry.bookName || '', imageUrl: entry.cover || '' },
@@ -447,17 +462,29 @@ export async function browse({ page }) {
       };
     }
   }
-  const sections = [];
-  const local = continueTracks();
-  // 同一本书本地和官方各有一条时，按最后更新时间选新的；未登录或离线时只显示本地。
-  const byBook = new Map();
-  for (const track of local.concat(await remoteContinue())) {
-    const old = byBook.get(String(track.showId));
-    if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
+  // 听书历史：官方全量进度为主，本地更新的秒级记录补位；只列进度，不做分页。
+  if (page === 'history') {
+    let tracks = continueTracks();
+    if (signedIn()) {
+      try {
+        tracks = mergeTracks(tracks, await progressTracks());
+      } catch (err) {
+        // 远端失败时本地记录照样能看；一条都没有才把原因显示出来。
+        if (tracks.length === 0) {
+          return { title: '听书历史', sections: [{ empty: err.message || '读取听书历史失败' }] };
+        }
+      }
+    }
+    return {
+      title: '听书历史',
+      sections: tracks.length
+        ? [{ tracks }]
+        : [{ empty: signedIn() ? '还没有听书记录' : '登录番茄后，这里显示全部听书进度' }],
+    };
   }
-  const keep = [...byBook.values()]
-    .sort((a, b) => Number(b.at) - Number(a.at))
-    .slice(0, 20);
+  const sections = [];
+  // 同一本书本地和官方各有一条时，按最后更新时间选新的；未登录或离线时只显示本地。
+  const keep = mergeTracks(continueTracks(), await remoteContinue()).slice(0, 20);
   if (keep.length > 0) sections.push({ title: '继续收听', tracks: keep });
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null)),

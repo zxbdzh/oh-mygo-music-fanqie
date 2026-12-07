@@ -274,6 +274,15 @@ const SHELF_DETAIL = {
     ],
   },
 };
+// 目录接口按书返回：7056 的章节要和书架里的 item_show_title 对得上，
+// 否则继续收听会拿错书的章名（用 CATALOG_BODY 兜底的是别的书）。
+const SHELF_CATALOG = {
+  code: 0,
+  data: {
+    book_info: { book_id: '7056', book_name: '听书版遮天', author: '作者乙' },
+    item_data_list: [{ item_id: '8001', title: '第 5 章 雨夜', chapter_word_number: 900 }],
+  },
+};
 const READ_PROGRESS = {
   code: 0,
   data: [{ book_id: '7056', item_id: '8001', index: 4, read_timestamp: 1700000000 }],
@@ -340,6 +349,30 @@ test('shelf browse maps bookshelf details into shows with progress', async () =>
 test('shelf browse asks to sign in without a cookie', async () => {
   const plugin = await load(makeHost(), makeFetch({}));
   const page = await plugin.browse({ page: 'shelf' });
+  assert.match(page.sections[0].empty, /登录/);
+});
+
+test('history browse lists every book with progress', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '9001', item_id: '8002', read_progress: 5000, read_timestamp: 1700000000 }] }),
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+    }),
+  );
+  const page = await plugin.browse({ page: 'history' });
+  assert.equal(page.title, '听书历史');
+  const track = page.sections[0].tracks[0];
+  assert.equal(track.id, '9001-8002');
+  assert.equal(track.name, '第二章');
+  // 5000/10000 × 450 字 ÷ 4.5 字/秒 = 50 秒
+  assert.equal(track.startAt, 50000);
+});
+
+test('history browse asks to sign in without a cookie', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  const page = await plugin.browse({ page: 'history' });
   assert.match(page.sections[0].empty, /登录/);
 });
 
@@ -509,7 +542,8 @@ test('home falls back to the shelf chapter when nothing is local', async () => {
   const plugin = await load(
     signedHost(),
     makeFetch({
-      '/directory/all_items/v': () => json(CATALOG_BODY),
+      '/directory/all_items/v': (url) =>
+        json(String(url).includes('book_id=7056') ? SHELF_CATALOG : CATALOG_BODY),
       '/bookmall/tab/v': () => json(BOOKMALL_BODY),
       '/bookshelf/info': () => json(SHELF_INFO),
       '/bookshelf/multidetail': () => json(SHELF_DETAIL),
