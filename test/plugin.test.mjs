@@ -366,12 +366,14 @@ test('subscribeShow writes the book to the shelf', async () => {
 
 test('stopped reports the chapter index once signed in', async () => {
   let reported = '';
+  let method = '';
   const plugin = await load(
     signedHost(),
     makeFetch({
       '/directory/all_items/v': () => json(CATALOG_BODY),
-      update_progress: (url) => {
+      update_progress: (url, init = {}) => {
         reported = String(url);
+        method = init.method || 'GET';
         return json({ code: 0 });
       },
     }),
@@ -380,6 +382,8 @@ test('stopped reports the chapter index once signed in', async () => {
   assert.match(reported, /book_id=9001/);
   assert.match(reported, /item_id=8002/);
   assert.match(reported, /index=1/);
+  // 官方上报必须是 POST；GET 会落到网页 404。
+  assert.equal(method, 'POST');
   // 官方 read_progress 是章内文字位置：5 秒 × 4.5 字/秒 ≈ 23 字。
   assert.match(reported, /read_progress=23/);
   assert.match(reported, /read_timestamp=\d+/);

@@ -10251,7 +10251,8 @@ async function reportProgress(bookId, itemId, index, readProgress2 = 0) {
       ["index", String(index)],
       ["read_timestamp", String(Math.floor(Date.now() / 1e3))],
       ["genre_type", "1"]
-    ]
+    ],
+    body: {}
   });
 }
 
