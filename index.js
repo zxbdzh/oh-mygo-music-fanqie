@@ -10368,20 +10368,33 @@ function clockText(ms) {
 function heardText(position) {
   return Number(position) > 0 ? `\u4E0A\u6B21\u542C\u5230 ${clockText(position)}` : "";
 }
-function toEpisode(bookId, chapter, show2) {
+function toEpisode(bookId, chapter, show2, description) {
   return {
     id: episodeId(bookId, chapter.itemId),
     name: chapter.title || `\u7B2C ${chapter.index + 1} \u7AE0`,
     showId: String(bookId),
-    description: "",
+    description: String(description || ""),
     duration: estimateDuration(chapter),
     artists: show2.publisher ? [{ name: show2.publisher }] : [],
     album: { name: show2.name, imageUrl: show2.imageUrl }
   };
 }
 var PROGRESS_KEY = "fanqie.progress";
+var PAGE_BOOK_KEY = "fanqie.pageBooks";
 var PROGRESS_LIMIT = 20;
 var showMetas = /* @__PURE__ */ new Map();
+function pageBookOf(audioId) {
+  const map = host.storage.get(PAGE_BOOK_KEY);
+  return map && typeof map === "object" ? String(map[String(audioId)] || "") : "";
+}
+function rememberPageBook(audioId, pageId) {
+  if (!audioId || !pageId || String(audioId) === String(pageId)) return;
+  const map = host.storage.get(PAGE_BOOK_KEY);
+  const books = map && typeof map === "object" ? map : {};
+  if (books[String(audioId)] === String(pageId)) return;
+  books[String(audioId)] = String(pageId);
+  host.storage.set(PAGE_BOOK_KEY, books);
+}
 function readProgress() {
   const data = host.storage.get(PROGRESS_KEY);
   const books = data && typeof data.books === "object" ? data.books : {};
@@ -10753,7 +10766,10 @@ async function show({ id, offset }) {
   const playable = audio && audio.chapters.length > 0 ? audio : result;
   const playableBook = playable.book || book;
   const playableId = String(playableBook.bookId || bookId);
-  if (playable !== result) catalogues.set(playableId, Promise.resolve(playable));
+  if (playable !== result) {
+    catalogues.set(playableId, Promise.resolve(playable));
+    rememberPageBook(playableId, bookId);
+  }
   const heardText2 = lastHeardOf(bookId, result.chapters, progressRows);
   const heardAudio = playable === result ? null : lastHeardOf(playableId, playable.chapters, progressRows);
   const textChapter = heardText2 ? result.chapters.find((item) => String(item.itemId) === heardText2.itemId) : null;
@@ -10776,11 +10792,12 @@ async function show({ id, offset }) {
     }
   }
   const heardLine = heardChapter ? [`\u4E0A\u6B21\u542C\u5230 ${heardChapter.title || "\u8FD9\u4E00\u7AE0"}`, resumeAt > 0 ? clockText(resumeAt) : ""].filter(Boolean).join(" \xB7 ") : "";
+  const intro = showDescription(book);
   const meta = {
     id: bookId,
     name: book.title,
     imageUrl: book.coverUrl || book.coverUrlHd,
-    description: [heardLine, showDescription(book)].filter(Boolean).join("\n"),
+    description: [heardLine, intro].filter(Boolean).join("\n"),
     publisher: book.author,
     episodeCount: playable.chapters.length,
     subscribed: onShelf.has(bookId)
@@ -10790,7 +10807,7 @@ async function show({ id, offset }) {
   if (playableId !== bookId) showMetas.set(playableId, metaInfo);
   const slice = playable.chapters.slice(start, start + PAGE_SIZE);
   const episodes = slice.map((ch) => {
-    const episode = toEpisode(playableId, ch, meta);
+    const episode = toEpisode(playableId, ch, meta, intro);
     if (playableId !== bookId) episode.showId = bookId;
     return episode;
   });
@@ -10921,10 +10938,17 @@ function decryptOnce(info, out) {
 }
 async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
-  const tone = toneSetting(bookId);
+  let tone = toneSetting(pageBookOf(bookId) || bookId);
   const q = quality === "standard" || quality === "lossless" ? quality : "high";
+  let info;
+  try {
+    info = await audioInfo(bookId, itemId, tone, q);
+  } catch (err2) {
+    if (tone === "0" || !err2 || String(err2.code) !== "101019") throw err2;
+    tone = "0";
+    info = await audioInfo(bookId, itemId, tone, q);
+  }
   const out = cachePath(bookId, itemId, `${tone}.${q}`);
-  const info = await audioInfo(bookId, itemId, tone, q);
   const result = await decryptOnce(info, out);
   return {
     url: fileURL(out),

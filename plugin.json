@@ -34,11 +34,8 @@
         { "value": "0", "label": "真人发音" },
         { "value": "1", "label": "甜美少女" },
         { "value": "2", "label": "清亮青叔" },
-        { "value": "4", "label": "成熟大叔" },
         { "value": "5", "label": "开朗青年" },
-        { "value": "6", "label": "温柔淑女" },
-        { "value": "12", "label": "清纯少女" },
-        { "value": "17", "label": "磁性青叔" }
+        { "value": "6", "label": "温柔淑女" }
       ]
     },
     {

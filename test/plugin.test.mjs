@@ -173,6 +173,39 @@ test('show pages chapters and encodes episode ids', async () => {
   assert.equal(page.more, false);
 });
 
+// 播放页的「简介」读章节描述，章节要带上书的简介，不能是空。
+test('episodes carry the book intro for the player About tab', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }),
+  );
+  const page = await plugin.show({ id: '9001', offset: 0 });
+  assert.match(page.episodes[0].description, /评分 9.1/);
+});
+
+// 书没有用户选的音色时退回默认，缓存也落到默认音色的键上。
+test('stream falls back to the default tone when the book lacks it', async () => {
+  const host = makeHost({ setting: (key) => (key === 'tone:9001' ? '12' : '') });
+  const plugin = await load(
+    host,
+    makeFetch({
+      '/audio/playinfo/': (text) =>
+        text.includes('tone_id=12')
+          ? json({ code: 101019, message: 'NO_THIS_TONE', data: [] })
+          : json(playinfoBody()),
+    }),
+  );
+  host.spawn = () => ({
+    write() {},
+    closeStdin() {},
+    kill() {},
+    errorOutput: () => '',
+    readLine: async () => JSON.stringify({ ok: true, bytes: 1 }),
+  });
+  const result = await plugin.stream({ id: '9001-8001' });
+  assert.match(result.url, /8001.0.high.lc.m4a$/);
+});
+
 test('show marks the chapter last heard and starts it where it was', async () => {
   const plugin = await load(
     signedHost(),

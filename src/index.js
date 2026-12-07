@@ -165,12 +165,12 @@ function heardText(position) {
   return Number(position) > 0 ? `上次听到 ${clockText(position)}` : '';
 }
 
-function toEpisode(bookId, chapter, show) {
+function toEpisode(bookId, chapter, show, description) {
   return {
     id: episodeId(bookId, chapter.itemId),
     name: chapter.title || `第 ${chapter.index + 1} 章`,
     showId: String(bookId),
-    description: '',
+    description: String(description || ''),
     duration: estimateDuration(chapter),
     artists: show.publisher ? [{ name: show.publisher }] : [],
     album: { name: show.name, imageUrl: show.imageUrl },
@@ -182,8 +182,23 @@ function toEpisode(bookId, chapter, show) {
 // 每本书记一条：最后听的章、章序、章内位置和更新时间。番茄只收章级进度，
 // 秒级位置只能本地记；首页「继续收听」和书架文案都读这一份。
 const PROGRESS_KEY = 'fanqie.progress';
+const PAGE_BOOK_KEY = 'fanqie.pageBooks'; // 音频版书号 -> 详情页书号，音色按 ShowID 记账
 const PROGRESS_LIMIT = 20;
 const showMetas = new Map(); // bookId -> { name, imageUrl }，续播卡片要显示书名和封面
+
+function pageBookOf(audioId) {
+  const map = host.storage.get(PAGE_BOOK_KEY);
+  return map && typeof map === 'object' ? String(map[String(audioId)] || '') : '';
+}
+
+function rememberPageBook(audioId, pageId) {
+  if (!audioId || !pageId || String(audioId) === String(pageId)) return;
+  const map = host.storage.get(PAGE_BOOK_KEY);
+  const books = map && typeof map === 'object' ? map : {};
+  if (books[String(audioId)] === String(pageId)) return;
+  books[String(audioId)] = String(pageId);
+  host.storage.set(PAGE_BOOK_KEY, books);
+}
 
 function readProgress() {
   const data = host.storage.get(PROGRESS_KEY);
@@ -644,7 +659,11 @@ export async function show({ id, offset }) {
   const playable = audio && audio.chapters.length > 0 ? audio : result;
   const playableBook = playable.book || book;
   const playableId = String(playableBook.bookId || bookId);
-  if (playable !== result) catalogues.set(playableId, Promise.resolve(playable));
+  if (playable !== result) {
+    catalogues.set(playableId, Promise.resolve(playable));
+    // 宿主把音色记在 track.ShowID（详情页书号）上，stream 拿到的是音频版书号。
+    rememberPageBook(playableId, bookId);
+  }
 
   // 进度可能记在文字版，也可能记在映射后的音频版：两边都查，取更新的。
   const heardText = lastHeardOf(bookId, result.chapters, progressRows);
@@ -680,11 +699,13 @@ export async function show({ id, offset }) {
         .filter(Boolean)
         .join(' · ')
     : '';
+  // 播放页的「简介」读的是章节描述，这里带上书的简介，别让每章都显示为空。
+  const intro = showDescription(book);
   const meta = {
     id: bookId,
     name: book.title,
     imageUrl: book.coverUrl || book.coverUrlHd,
-    description: [heardLine, showDescription(book)].filter(Boolean).join('\n'),
+    description: [heardLine, intro].filter(Boolean).join('\n'),
     publisher: book.author,
     episodeCount: playable.chapters.length,
     subscribed: onShelf.has(bookId),
@@ -696,7 +717,7 @@ export async function show({ id, offset }) {
   // 标在真实的章节条目上：带 StartAt，宿主点它就从上次的秒数接着放。
   // 音源播放的是音频版时，章节 id 也换成音频版的，字幕才对得上。
   const episodes = slice.map((ch) => {
-    const episode = toEpisode(playableId, ch, meta);
+    const episode = toEpisode(playableId, ch, meta, intro);
     // 页面仍是文字版时 episode.showId 指回这一页，宿主刷新和「关于本书」才不会丢。
     if (playableId !== bookId) episode.showId = bookId;
     return episode;
@@ -860,11 +881,20 @@ function decryptOnce(info, out) {
 
 export async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
-  const tone = toneSetting(bookId);
+  let tone = toneSetting(pageBookOf(bookId) || bookId);
   // 音质进缓存键：宿主切换音质后不能复用上一档的落盘文件。
   const q = quality === 'standard' || quality === 'lossless' ? quality : 'high';
+  let info;
+  try {
+    info = await audioInfo(bookId, itemId, tone, q);
+  } catch (err) {
+    // 某些书没有用户选的音色（101019），退回默认音色，不要整章报错。
+    if (tone === '0' || !err || String(err.code) !== '101019') throw err;
+    tone = '0';
+    info = await audioInfo(bookId, itemId, tone, q);
+  }
+  // 音色进缓存键，切换音色才会落成新文件。
   const out = cachePath(bookId, itemId, `${tone}.${q}`);
-  const info = await audioInfo(bookId, itemId, tone, q);
   const result = await decryptOnce(info, out);
   return {
     url: fileURL(out),
