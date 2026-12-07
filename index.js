@@ -10380,11 +10380,11 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   writeProgress(progress.books, [bookId, ...progress.order.filter((id) => id !== bookId)]);
   return entry;
 }
-async function remoteContinue() {
+async function remoteContinue(seen = /* @__PURE__ */ new Set()) {
   if (!signedIn()) return [];
   try {
     const books = await shelfBooks();
-    return books.filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== "0").slice(0, 6).map((book) => {
+    return books.filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== "0").filter((book) => !seen.has(String(book.book_id))).slice(0, 6).map((book) => {
       const chapterTitle = book.item_show_title || book.title;
       const order = Number(book.order || book.real_chapter_order);
       return {
@@ -10472,8 +10472,9 @@ async function browse({ page }) {
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
   const sections = [];
-  let keep = continueTracks();
-  if (keep.length === 0) keep = await remoteContinue();
+  const local = continueTracks();
+  const seen = new Set(local.map((track) => String(track.showId)));
+  const keep = local.concat(await remoteContinue(seen)).slice(0, 6);
   if (keep.length > 0) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks: keep });
   sections.push({ title: "\u63A8\u8350", shows: result.books.map(toShow) });
   return {

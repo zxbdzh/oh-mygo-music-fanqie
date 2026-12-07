@@ -185,14 +185,15 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   return entry;
 }
 
-// 本地还没有进度时，用番茄书架的章级进度先填一张续播卡；
-// 之后本地记到秒，续播位置会更准。
-async function remoteContinue() {
+// 用番茄书架的章级进度补充续播卡；本地已记到秒的书跳过，
+// 保证同一条目不会出现两次，本地位置优先。
+async function remoteContinue(seen = new Set()) {
   if (!signedIn()) return [];
   try {
     const books = await shelfBooks();
     return books
       .filter((book) => book.progress && book.progress.item_id && String(book.progress.item_id) !== '0')
+      .filter((book) => !seen.has(String(book.book_id)))
       .slice(0, 6)
       .map((book) => {
         // 书架详情里的 title/item_show_title 就是「上次读到的那一章」，
@@ -301,8 +302,10 @@ export async function browse({ page }) {
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
   const sections = [];
-  let keep = continueTracks();
-  if (keep.length === 0) keep = await remoteContinue();
+  const local = continueTracks();
+  // 本地的按秒续播排前面，再用番茄书架进度补齐；未登录或离线时只显示本地。
+  const seen = new Set(local.map((track) => String(track.showId)));
+  const keep = local.concat(await remoteContinue(seen)).slice(0, 6);
   if (keep.length > 0) sections.push({ title: '继续收听', tracks: keep });
   sections.push({ title: '推荐', shows: result.books.map(toShow) });
   return {

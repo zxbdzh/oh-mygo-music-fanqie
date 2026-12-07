@@ -376,6 +376,9 @@ test('stopped remembers the second and home offers to continue', async () => {
     makeFetch({
       '/directory/all_items/v': () => json(CATALOG_BODY),
       '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/reader/book/progress': () => json(READ_PROGRESS),
       update_progress: () => json({ code: 0 }),
     }),
   );
@@ -389,10 +392,12 @@ test('stopped remembers the second and home offers to continue', async () => {
   });
   const page = await plugin.browse({ page: 'home' });
   const keep = page.sections.find((section) => section.title === '继续收听');
-  assert.equal(keep.tracks.length, 1);
+  // 本地这条带秒数排最前，书架里的另一本书补在后面。
+  assert.equal(keep.tracks.length, 2);
   assert.equal(keep.tracks[0].id, '9001-8001');
   assert.equal(keep.tracks[0].startAt, 120000);
   assert.equal(keep.tracks[0].album.name, '测试有声书');
+  assert.equal(keep.tracks[1].id, '7056-8001');
 });
 
 test('home falls back to the shelf chapter when nothing is local', async () => {
