@@ -596,7 +596,8 @@ test('discover pages list the listening tabs with filters', async () => {
     makeFetch({ '/bookmall/tab/v': () => json(BOOKMALL_BODY) }),
   );
   const page = await plugin.browse({ page: 'discover:5' });
-  assert.equal(page.sections[0].title, '听书');
+  assert.equal(page.title, '听书');
+  assert.equal(page.sections.length, 1);
   assert.equal(page.sections[0].shows[0].name, '测试有声书');
   assert.equal(page.sections[0].filters.length, 4);
   assert.equal(page.sections[0].filters.find((f) => f.active).page, 'discover:5');

@@ -303,7 +303,7 @@ const DISCOVER_TABS = [
   { type: 2, title: '推荐' },
 ];
 
-// 每个 tab 一个区块；首页只露一行，剩余的在「分类」页看全。
+// 每个 tab 一个区块；首页只露一行，剩余的在对应类目页看全。
 async function discoverSection(tab, { oneRow = false, filters = [] } = {}) {
   const result = await withClient((c) => c.bookmall({ tabType: tab.type }));
   return {
@@ -370,20 +370,22 @@ export async function browse({ page }) {
       return { title: '榜单', sections: [{ empty: err.message || '读取榜单失败' }] };
     }
   }
-  if (page === 'discover' || page.startsWith('discover:')) {
-    const only = page.includes(':') ? Number(page.split(':')[1]) : NaN;
-    const tabs = DISCOVER_TABS.filter((tab) => !only || tab.type === only);
-    // 单 tab 页也保留整排筛选，点一下就能换分类。
-    const filters = only
-      ? DISCOVER_TABS.map((tab) => ({ title: tab.title, page: `discover:${tab.type}`, active: tab.type === only }))
-      : [];
-    const sections = (await Promise.all(
-      tabs.map((tab) => discoverSection(tab, { filters }).catch(() => null)),
-    )).filter((section) => section && section.shows.length > 0);
-    return {
-      title: '分类',
-      sections: sections.length ? sections : [{ empty: '暂时没有拿到书单，稍后再试' }],
-    };
+  // 只保留单类目页：它从首页各栏的「更多」进来，和首页的聚合列表不同。
+  if (page.startsWith('discover:')) {
+    const only = Number(page.split(':')[1]);
+    const tab = DISCOVER_TABS.find((item) => item.type === only);
+    if (tab) {
+      const filters = DISCOVER_TABS.map((item) => ({
+        title: item.title,
+        page: `discover:${item.type}`,
+        active: item.type === only,
+      }));
+      const section = await discoverSection(tab, { filters }).catch(() => null);
+      return {
+        title: tab.title,
+        sections: section && section.shows.length ? [section] : [{ empty: '暂时没有拿到书单，稍后再试' }],
+      };
+    }
   }
   const sections = [];
   const local = continueTracks();

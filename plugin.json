@@ -50,7 +50,6 @@
   ],
   "navigation": [
     { "builtin": "home" },
-    { "title": "分类", "page": "discover", "icon": "chart" },
     { "title": "我的书架", "page": "shelf", "icon": "book" }
   ]
 }

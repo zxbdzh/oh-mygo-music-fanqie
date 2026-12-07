@@ -10529,17 +10529,21 @@ async function browse({ page }) {
       return { title: "\u699C\u5355", sections: [{ empty: err2.message || "\u8BFB\u53D6\u699C\u5355\u5931\u8D25" }] };
     }
   }
-  if (page === "discover" || page.startsWith("discover:")) {
-    const only = page.includes(":") ? Number(page.split(":")[1]) : NaN;
-    const tabs2 = DISCOVER_TABS.filter((tab) => !only || tab.type === only);
-    const filters = only ? DISCOVER_TABS.map((tab) => ({ title: tab.title, page: `discover:${tab.type}`, active: tab.type === only })) : [];
-    const sections2 = (await Promise.all(
-      tabs2.map((tab) => discoverSection(tab, { filters }).catch(() => null))
-    )).filter((section) => section && section.shows.length > 0);
-    return {
-      title: "\u5206\u7C7B",
-      sections: sections2.length ? sections2 : [{ empty: "\u6682\u65F6\u6CA1\u6709\u62FF\u5230\u4E66\u5355\uFF0C\u7A0D\u540E\u518D\u8BD5" }]
-    };
+  if (page.startsWith("discover:")) {
+    const only = Number(page.split(":")[1]);
+    const tab = DISCOVER_TABS.find((item) => item.type === only);
+    if (tab) {
+      const filters = DISCOVER_TABS.map((item) => ({
+        title: item.title,
+        page: `discover:${item.type}`,
+        active: item.type === only
+      }));
+      const section = await discoverSection(tab, { filters }).catch(() => null);
+      return {
+        title: tab.title,
+        sections: section && section.shows.length ? [section] : [{ empty: "\u6682\u65F6\u6CA1\u6709\u62FF\u5230\u4E66\u5355\uFF0C\u7A0D\u540E\u518D\u8BD5" }]
+      };
+    }
   }
   const sections = [];
   const local = continueTracks();
