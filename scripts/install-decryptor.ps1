@@ -1,7 +1,7 @@
 # 从 GitHub Release 下载专有解密器并校验 sha256。
 # ADR-0001：源码不进公开仓库，仓库只保留本脚本与校验和清单。
 param(
-  [string]$Version = "0.1.0",
+  [string]$Version = "0.1.1",
   [string]$Repo = "zxbdzh/oh-mygo-music-fanqie"
 )
 

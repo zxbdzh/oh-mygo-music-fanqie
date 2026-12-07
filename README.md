@@ -40,7 +40,7 @@ npm test          # 假 host 导出层测试
 解密器是专有二进制，源码不在本仓库（ADR-0001）。从 GitHub Release 下载并校验 sha256：
 
 ```powershell
-pwsh -File scripts/install-decryptor.ps1 -Version 0.1.0
+pwsh -File scripts/install-decryptor.ps1 -Version 0.1.1
 ```
 
 产物落在 `bin/fanqie-audio.exe`（Windows）或 `bin/fanqie-audio`。校验和见 `scripts/decryptor-sha256.txt`，每次发布同步更新。
