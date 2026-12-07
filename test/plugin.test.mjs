@@ -395,7 +395,7 @@ const SHELF_CATALOG = {
     item_data_list: [{ item_id: '8001', title: '第 5 章 雨夜', chapter_word_number: 900 }],
   },
 };
-// 文字版和音频版：文字版带 related_audio_bookids，听书时应换成音频版。
+// 同一部作品的两版：文字版（TTS）和音频版，书号、章节各自独立，不再互相映射。
 const TEXT_CATALOG = {
   code: 0,
   data: {
@@ -535,24 +535,9 @@ test('history browse lists every book with progress', async () => {
   assert.match(track.description, /评分 9\.1/);
 });
 
-test('history plays the audio edition of a text book', async () => {
-  const host = signedHost();
-  // 本地还留着文字版的旧记录：映射后要让位给音频版，只剩一条。
-  host.storage.set('fanqie.progress', {
-    books: {
-      '7001': {
-        itemId: '8002',
-        title: '第2章 乙',
-        bookName: '文字版',
-        position: 120000,
-        duration: 200000,
-        at: 1800000000000,
-      },
-    },
-    order: ['7001'],
-  });
+test('history plays a text book in its own TTS version', async () => {
   const plugin = await load(
-    host,
+    signedHost(),
     makeFetch({
       '/directory/all_items/v': (url) =>
         json(String(url).includes('book_id=7001') ? TEXT_CATALOG : AUDIO_CATALOG),
@@ -567,114 +552,50 @@ test('history plays the audio edition of a text book', async () => {
   const tracks = page.sections[0].tracks;
   assert.equal(tracks.length, 1);
   const track = tracks[0];
-  // 音频版把「甲」拆成两集，按标题要落到 003集 乙，而不是文字版里的第二条 9002。
-  assert.equal(track.id, '7002-9003');
-  assert.equal(track.showId, '7002');
-  assert.equal(track.name, '003集 乙');
-  assert.equal(track.album.name, '音频版');
-  // 章内万分比按音频版章长换算：900 字 ≈ 200 秒，半程 100 秒。
+  // 历史按进度所属的版本播：普通书留在自己的书号和章节上，不映射到听书版。
+  assert.equal(track.id, '7001-8002');
+  assert.equal(track.showId, '7001');
+  assert.equal(track.name, '第2章 乙');
+  assert.equal(track.album.name, '文字版');
+  // 章内万分比按本章字数换算：900 字 ≈ 200 秒，半程 100 秒。
   assert.equal(track.startAt, 100000);
 });
 
-test('history splits a text chapter across audio episodes by progress', async () => {
+test('my listening lists the shelf as audio books, history keeps every book', async () => {
   const plugin = await load(
     signedHost(),
     makeFetch({
-      '/directory/all_items/v': (url) =>
-        json(String(url).includes('book_id=7001') ? TEXT_CATALOG : AUDIO_CATALOG),
-      '/reader/book/progress': () =>
-        json({ code: 0, data: [{ book_id: '7001', item_id: '8001', read_progress: 7500, read_timestamp: 1700000000 }] }),
-    }),
-  );
-  const page = await plugin.browse({ page: 'history' });
-  const track = page.sections[0].tracks[0];
-  // 文字版第1章「甲」在音频版是 9001/9002 两集；75% 应落在第二集一半。
-  assert.equal(track.id, '7002-9002');
-  assert.equal(track.name, '002集 甲');
-  assert.equal(track.startAt, 100000);
-});
-
-test('my listening lists audio books only, history keeps every book', async () => {
-  const plainText = {
-    code: 0,
-    data: {
-      book_info: { book_id: '6001', book_name: '纯文字版', book_type: '0', is_ebook: '1' },
-      item_data_list: [{ item_id: '6002', title: '第1章 纯文本', chapter_word_number: 900 }],
-    },
-  };
-  const plugin = await load(
-    signedHost(),
-    makeFetch({
-      '/directory/all_items/v': (url) => {
-        const text = String(url);
-        if (text.includes('book_id=6001')) return json(plainText);
-        if (text.includes('book_id=7001')) return json(TEXT_CATALOG);
-        if (text.includes('book_id=7002')) return json(AUDIO_CATALOG);
-        return json(CATALOG_BODY);
-      },
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
       '/reader/book/progress': () =>
         json({
           code: 0,
           data: [
             { book_id: '6001', item_id: '6002', read_progress: 5000, read_timestamp: 1700000000 },
             { book_id: '7001', item_id: '8001', read_progress: 5000, read_timestamp: 1700000000 },
-            { book_id: '9001', item_id: '8002', read_progress: 5000, read_timestamp: 1700000000 },
           ],
         }),
+      '/directory/all_items/v': () => json(CATALOG_BODY),
     }),
   );
   const listen = await plugin.browse({ page: 'listen' });
   assert.equal(listen.title, '我的听书');
-  const listened = listen.sections[0].tracks;
-  // 纯文字版没有音频版可换，不进我的听书；另外两条是音频版（含映射过来的）。
-  assert.equal(listened.length, 2);
-  assert.equal(listened.some((track) => track.showId === '6001'), false);
+  const shows = listen.sections[0].shows;
+  // 我的听书直接列书架里的听书版书目，一本一行，用 multidetail 的书名和封面。
+  assert.equal(shows.length, 1);
+  assert.equal(shows[0].id, '7056');
+  assert.equal(shows[0].name, '听书版遮天');
+  assert.equal(shows[0].imageUrl, 'https://img.example/shelf.jpg');
   const history = await plugin.browse({ page: 'history' });
   assert.equal(history.title, '历史记录');
-  assert.equal(history.sections[0].tracks.length, 3);
+  // 普通书和听书版各留各的进度，不合并、也不换版本。
+  assert.equal(history.sections[0].tracks.length, 2);
 });
 
 test('my listening asks to sign in without a cookie', async () => {
   const plugin = await load(makeHost(), makeFetch({}));
   const page = await plugin.browse({ page: 'listen' });
   assert.match(page.sections[0].empty, /登录/);
-});
-
-test('history keeps long audio book ids intact', async () => {
-  const bigText = {
-    code: 0,
-    data: {
-      book_info: {
-        book_id: '7100',
-        book_name: '长篇文字',
-        book_type: '0',
-        is_ebook: '1',
-        original_book_name: '长篇音频',
-        related_audio_bookids: '[7413646755557805081]',
-      },
-      item_data_list: [{ item_id: '8100', title: '第1章 开始', chapter_word_number: 900 }],
-    },
-  };
-  const bigAudio = {
-    code: 0,
-    data: {
-      book_info: { book_id: '7413646755557805081', book_name: '长篇音频', book_type: '1' },
-      item_data_list: [{ item_id: '9100', title: '001集 开始', chapter_word_number: 900 }],
-    },
-  };
-  const plugin = await load(
-    signedHost(),
-    makeFetch({
-      '/directory/all_items/v': (url) => json(String(url).includes('book_id=7100') ? bigText : bigAudio),
-      '/reader/book/progress': () =>
-        json({ code: 0, data: [{ book_id: '7100', item_id: '8100', read_progress: 0, read_timestamp: 1700000000 }] }),
-    }),
-  );
-  const page = await plugin.browse({ page: 'history' });
-  const track = page.sections[0].tracks[0];
-  // 书号超过安全整数，不能先 JSON.parse 成数字，否则末几位会被抹掉。
-  assert.equal(track.showId, '7413646755557805081');
-  assert.equal(track.id, '7413646755557805081-9100');
 });
 
 test('history browse asks to sign in without a cookie', async () => {
@@ -904,7 +825,7 @@ test('a finished chapter moves the listening point to the next one', async () =>
   assert.equal(track.startAt, 0);
 });
 
-test('show plays the audio edition of a text book', async () => {
+test('show keeps a text book in its own TTS chapters', async () => {
   const plugin = await load(
     signedHost(),
     makeFetch({
@@ -916,14 +837,13 @@ test('show plays the audio edition of a text book', async () => {
     }),
   );
   const page = await plugin.show({ id: '7001', offset: 0 });
-  // 页面还是用户点进来的文字版，但章节换成了有字幕的音频版。
+  // 普通书列自己的 TTS 章节，章节 id 和书号都不换成听书版。
   assert.equal(page.show.name, '文字版');
-  assert.equal(page.episodes.length, 3);
-  assert.equal(page.episodes[0].id, '7002-9001');
-  assert.equal(page.episodes[0].showId, '7001');
+  assert.equal(page.episodes.length, 2);
+  assert.equal(page.episodes[0].id, '7001-8001');
   const resume = page.episodes.find((episode) => episode.resume);
-  assert.equal(resume.id, '7002-9003');
-  assert.equal(resume.name, '003集 乙');
+  assert.equal(resume.id, '7001-8002');
+  assert.equal(resume.name, '第2章 乙');
   assert.equal(resume.startAt, 100000);
 });
 

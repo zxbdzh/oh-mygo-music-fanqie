@@ -204,23 +204,8 @@ function toEpisode(bookId, chapter, show, description) {
 // 每本书记一条：最后听的章、章序、章内位置和更新时间。番茄只收章级进度，
 // 秒级位置只能本地记；首页「继续收听」和书架文案都读这一份。
 const PROGRESS_KEY = 'fanqie.progress';
-const PAGE_BOOK_KEY = 'fanqie.pageBooks'; // 音频版书号 -> 详情页书号，音色按 ShowID 记账
 const PROGRESS_LIMIT = 20;
 const showMetas = new Map(); // bookId -> { name, imageUrl }，续播卡片要显示书名和封面
-
-function pageBookOf(audioId) {
-  const map = host.storage.get(PAGE_BOOK_KEY);
-  return map && typeof map === 'object' ? String(map[String(audioId)] || '') : '';
-}
-
-function rememberPageBook(audioId, pageId) {
-  if (!audioId || !pageId || String(audioId) === String(pageId)) return;
-  const map = host.storage.get(PAGE_BOOK_KEY);
-  const books = map && typeof map === 'object' ? map : {};
-  if (books[String(audioId)] === String(pageId)) return;
-  books[String(audioId)] = String(pageId);
-  host.storage.set(PAGE_BOOK_KEY, books);
-}
 
 function readProgress() {
   const data = host.storage.get(PROGRESS_KEY);
@@ -286,70 +271,7 @@ function idListOf(value) {
   return String(value || '').match(/\d{4,}/g) || [];
 }
 
-// 网页阅读进度记在文字版上（book_type 0 / is_ebook），直接播只有 TTS 朗读、没有字幕。
-// 换成音频版：优先 original_book_name 同名的，其次章节数相近（10% 以内）的，避免套错版本。
-async function audioEditionOf(book, chapters) {
-  const raw = (book && book.raw) || {};
-  if (!(raw.has_match_audio_books === 'true' || raw.book_type === '0' || raw.is_ebook === '1')) {
-    return null;
-  }
-  const ids = [];
-  for (const id of [raw.related_audio_book_id, ...idListOf(raw.related_audio_bookids)]) {
-    const text = String(id || '');
-    if (text && text !== '0' && text !== String(book.bookId) && !ids.includes(text)) ids.push(text);
-  }
-  if (ids.length === 0) return null;
-  const wanted = String(raw.original_book_name || '').trim();
-  // 同名音频版可能有多本（改版重发过），章节数与文字版最接近的才是同一部。
-  let sameName = null;
-  let nearby = null;
-  for (const id of ids) {
-    let audio = null;
-    try {
-      audio = await catalogueOf(id);
-    } catch {
-      continue;
-    }
-    if (!audio.book) continue;
-    const diff = Math.abs(audio.chapters.length - chapters.length);
-    if (wanted && audio.book.title === wanted) {
-      if (!sameName || diff < sameName.diff) sameName = { audio, diff };
-      continue;
-    }
-    if (chapters.length > 0 && diff <= chapters.length * 0.1) {
-      if (!nearby || diff < nearby.diff) nearby = { audio, diff };
-    }
-  }
-  return (sameName || nearby || {}).audio || null;
-}
-
-// 去掉「第12章/003集」这类编号，只留标题本身，用于跨版本对章。
-function chapterTitle(title) {
-  return String(title || '')
-    .replace(/^第[0-9零一二三四五六七八九十百千两]+[章话回节]\s*/, '')
-    .replace(/^\d+\s*集\s*/, '')
-    .replace(/^\d+\s+/, '')
-    .trim();
-}
-
-// 章内位置换算成 0–1 的比例，用来跨版本对章。
-function shareOf(chapter, position) {
-  const total = estimateDuration(chapter);
-  if (!(total > 0)) return 0;
-  return Math.min(0.999, Math.max(0, Number(position) / total));
-}
-
-// 音频版常把文字版一章拆成多集（两集同名），按序号直接套会整体错章。
-// 按标题找到同名集；同名多集时用章内万分比落到对应那一集，并返回集内比例。
-function audioChapterFor(chapters, textChapter, readProgress) {
-  const wanted = chapterTitle(textChapter.title);
-  if (!wanted) return null;
-  const same = chapters.filter((chapter) => chapterTitle(chapter.title) === wanted);
-  if (same.length === 0) return null;
-  const share = Math.min(0.999, Math.max(0, Number(readProgress) / 10000 || 0));
-  const slot = Math.min(same.length - 1, Math.floor(share * same.length));
-  return { chapter: same[slot], share: same.length > 1 ? share * same.length - slot : share };
-}
+// ── 进度条目 ────────────────────────────────────────────────────────────
 
 // 官方全量进度映射成可播放条目：数据源不止书架，书名、章节标题和时长从目录补。
 // 我的听书/历史记录页需要把失败显示出来，所以这里不吞错误，首页的 remoteContinue 再兜底。
@@ -360,42 +282,21 @@ async function progressTracks() {
       const bookId = String(progress.book_id);
       let book = null;
       let chapter = null;
-      let showId = bookId;
-      let itemId = String(progress.item_id);
-      let mappedShare = null;
-      // 进入音频版（映射成功或本身就是音频书）才算「听书」，文字版留在历史记录里。
-      let listen = false;
+      const itemId = String(progress.item_id);
       try {
         const catalogue = await catalogueOf(bookId);
         book = catalogue.book;
         chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
-        // 文字版换成音频版，按标题找到同一章；换不了就沿用文字版。
-        const audio = chapter ? await audioEditionOf(book, catalogue.chapters) : null;
-        if (audio && audio.book) {
-          const mapped = audioChapterFor(audio.chapters, chapter, progress.read_progress);
-          if (mapped) {
-            book = audio.book;
-            chapter = mapped.chapter;
-            showId = String(audio.book.bookId);
-            itemId = String(mapped.chapter.itemId);
-            mappedShare = mapped.share;
-            listen = true;
-          }
-        }
       } catch {
         /* 目录取不到就留空，不影响续播 */
       }
-      if (!listen) listen = Boolean(book && !book.isEbook && book.bookType !== '0');
       // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
       const duration = chapter ? estimateDuration(chapter) : 0;
-      // 映射到音频版时用集内比例；留在文字版才按万分比直接换算。
-      const startAt = mappedShare === null
-        ? readProgressToPosition(progress.read_progress, duration)
-        : Math.round(mappedShare * duration);
+      const startAt = readProgressToPosition(progress.read_progress, duration);
       return {
-        id: episodeId(showId, itemId),
+        id: episodeId(bookId, itemId),
         name: (chapter && chapter.title) || (book && book.title) || '继续收听',
-        showId,
+        showId: bookId,
         // 播放页「简介」直接读条目描述：续播点之外也要带上书的简介。
         description: [heardText(startAt), book ? showDescription(book) : ''].filter(Boolean).join('\n'),
         duration,
@@ -407,9 +308,6 @@ async function progressTracks() {
         // 官方位置是章内万分比，按估算的章长换回秒。
         startAt,
         at: Number(progress.read_timestamp) * 1000 || 0,
-        // 文字版映射到音频版时记下原书号，合并本地旧记录时用它去重。
-        editionOf: showId === bookId ? '' : bookId,
-        listen,
       };
     }),
   );
@@ -417,11 +315,8 @@ async function progressTracks() {
 
 // 本地和官方各记一份进度，同一本书取更新的那条；首页、我的听书和历史记录共用。
 function mergeTracks(local, remote) {
-  // 远端把文字版映射成音频版后，本地还留着同一本文字版的旧记录，让位给音频版。
-  const superseded = new Set(remote.map((track) => String(track.editionOf || '')).filter(Boolean));
   const byBook = new Map();
   for (const track of local.concat(remote)) {
-    if (!track.editionOf && superseded.has(String(track.showId))) continue;
     const old = byBook.get(String(track.showId));
     if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
   }
@@ -599,37 +494,50 @@ export async function browse({ page }) {
       };
     }
   }
-  // 历史记录：官方全量进度为主，本地更新的秒级记录补位，不区分文字版和听书。
-  // 我的听书：同一份数据只留音频版条目（文字版已映射到音频版的也算）。
-  if (page === 'history' || page === 'listen') {
-    const listenOnly = page === 'listen';
-    const title = listenOnly ? '我的听书' : '历史记录';
-    if (listenOnly && !signedIn()) {
-      return { title, sections: [{ empty: '登录番茄后，这里显示听过的听书' }] };
-    }
+  // 历史记录：官方全量进度为主，本地更新的秒级记录补位，不区分普通书和听书。
+  if (page === 'history') {
     let tracks = continueTracks();
     if (signedIn()) {
       try {
-        const remote = await progressTracks();
-        if (listenOnly) {
-          // 本地记录不带版本信息，用远端同书的听书标记补上，避免本地较新时这条被过滤掉。
-          const listenIds = new Set(remote.filter((track) => track.listen).map((track) => String(track.showId)));
-          tracks = tracks.map((track) => ({ ...track, listen: listenIds.has(String(track.showId)) }));
-        }
-        tracks = mergeTracks(tracks, remote).filter((track) => !listenOnly || track.listen === true);
+        tracks = mergeTracks(tracks, await progressTracks());
       } catch (err) {
-        // 远端失败时历史记录还能看本地记录；我的听书只靠远端，直接显示原因。
-        if (listenOnly || tracks.length === 0) {
-          return { title, sections: [{ empty: err.message || `读取${title}失败` }] };
+        // 远端失败时历史记录还能看本地记录，全都拿不到才把原因留在页面上。
+        if (tracks.length === 0) {
+          return { title: '历史记录', sections: [{ empty: err.message || '读取历史记录失败' }] };
         }
       }
     }
     return {
-      title,
+      title: '历史记录',
       sections: tracks.length
         ? [{ tracks }]
-        : [{ empty: signedIn() ? (listenOnly ? '还没有听书记录' : '还没有收听记录') : '登录番茄后，这里显示全部收听进度' }],
+        : [{ empty: signedIn() ? '还没有收听记录' : '登录番茄后，这里显示全部收听进度' }],
     };
+  }
+  // 我的听书：列书架里的听书版书目，一本一行，书名和封面用有人录制的版本。
+  // 书架条目本来就是听书版书号，这里直接用 multidetail 的字段，和「我的书架」分开。
+  if (page === 'listen') {
+    if (!signedIn()) {
+      return { title: '我的听书', sections: [{ empty: '登录番茄后，这里显示书架里的听书版' }] };
+    }
+    try {
+      const books = await shelfBooks();
+      const shows = books.map((book) => ({
+        id: String(book.book_id),
+        name: book.book_name || '未知书名',
+        imageUrl: book.thumb_url || book.thumb_url_hd || '',
+        // 进度文案优先展示听到哪，没有进度时退回简介。
+        description: shelfProgressText(book) || book.abstract || '',
+        publisher: book.author || '',
+        episodeCount: Number(book.serial_count) || 0,
+      }));
+      return {
+        title: '我的听书',
+        sections: shows.length ? [{ shows }] : [{ empty: '书架里还没有听书版，先去书城添加' }],
+      };
+    } catch (err) {
+      return { title: '我的听书', sections: [{ empty: err.message || '读取我的听书失败' }] };
+    }
   }
   const sections = [];
   const tabs = (await Promise.all(
@@ -708,48 +616,16 @@ export async function show({ id, offset }) {
   // 播放结束要按章序号回传进度，目录先留在内存里，避免再请求一次。
   catalogues.set(bookId, Promise.resolve(result));
   const book = result.book || { bookId, title: '' };
-  // 文字版只有 TTS 朗读、没有字幕：详情页直接换成同名的音频版目录。
-  const audio = await audioEditionOf(book, result.chapters).catch(() => null);
-  const playable = audio && audio.chapters.length > 0 ? audio : result;
-  const playableBook = playable.book || book;
-  const playableId = String(playableBook.bookId || bookId);
-  if (playable !== result) {
-    catalogues.set(playableId, Promise.resolve(playable));
-    // 宿主把音色记在 track.ShowID（详情页书号）上，stream 拿到的是音频版书号。
-    rememberPageBook(playableId, bookId);
-  }
-
-  // 进度可能记在文字版，也可能记在映射后的音频版：两边都查，取更新的。
-  const heardText = lastHeardOf(bookId, result.chapters, progressRows);
-  const heardAudio = playable === result ? null : lastHeardOf(playableId, playable.chapters, progressRows);
-  const textChapter = heardText
-    ? result.chapters.find((item) => String(item.itemId) === heardText.itemId)
+  // 普通书（纯文本 + 官方 TTS）和听书版各有自己的章节和音源，详情页只列当前这本，
+  // 不再换成同名听书版：普通书的 TTS 走 playinfo 的 req_type=0 直接能播。
+  const heard = lastHeardOf(bookId, result.chapters, progressRows);
+  const resumeChapter = heard
+    ? result.chapters.find((item) => String(item.itemId) === heard.itemId) || null
     : null;
-  const audioChapter = heardAudio
-    ? playable.chapters.find((item) => String(item.itemId) === heardAudio.itemId)
-    : null;
-  let heardChapter = textChapter;
-  let resumeChapter = null;
-  let resumeAt = 0;
-  if (playable === result) {
-    resumeChapter = textChapter;
-    resumeAt = heardText ? heardText.position : 0;
-  } else if (heardAudio && (!heardText || heardAudio.at >= heardText.at)) {
-    // 音频版自己的进度更新，直接用。
-    resumeChapter = audioChapter;
-    resumeAt = heardAudio.position;
-    heardChapter = audioChapter || textChapter;
-  } else if (textChapter) {
-    // 文字版进度按标题对到音频版；多集时按章内比例落到对应那一集。
-    const mapped = audioChapterFor(playable.chapters, textChapter, shareOf(textChapter, heardText.position) * 10000);
-    if (mapped) {
-      resumeChapter = mapped.chapter;
-      resumeAt = Math.round(mapped.share * estimateDuration(mapped.chapter));
-    }
-  }
+  const resumeAt = heard ? heard.position : 0;
   // 上次听到的位置放在简介第一行，进详情页就能看到；章节行里还会标一次。
-  const heardLine = heardChapter
-    ? [`上次听到 ${heardChapter.title || '这一章'}`, resumeAt > 0 ? clockText(resumeAt) : '']
+  const heardLine = resumeChapter
+    ? [`上次听到 ${resumeChapter.title || '这一章'}`, resumeAt > 0 ? clockText(resumeAt) : '']
         .filter(Boolean)
         .join(' · ')
     : '';
@@ -761,24 +637,16 @@ export async function show({ id, offset }) {
     imageUrl: book.coverUrl || book.coverUrlHd,
     description: [heardLine, intro].filter(Boolean).join('\n'),
     publisher: book.author,
-    episodeCount: playable.chapters.length,
+    episodeCount: result.chapters.length,
     subscribed: onShelf.has(bookId),
   };
-  const metaInfo = { name: meta.name, imageUrl: meta.imageUrl };
-  showMetas.set(bookId, metaInfo);
-  if (playableId !== bookId) showMetas.set(playableId, metaInfo);
-  const slice = playable.chapters.slice(start, start + PAGE_SIZE);
+  showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
+  const slice = result.chapters.slice(start, start + PAGE_SIZE);
   // 标在真实的章节条目上：带 StartAt，宿主点它就从上次的秒数接着放。
-  // 音源播放的是音频版时，章节 id 也换成音频版的，字幕才对得上。
-  const episodes = slice.map((ch) => {
-    const episode = toEpisode(playableId, ch, meta, intro);
-    // 页面仍是文字版时 episode.showId 指回这一页，宿主刷新和「关于本书」才不会丢。
-    if (playableId !== bookId) episode.showId = bookId;
-    return episode;
-  });
+  const episodes = slice.map((ch) => toEpisode(bookId, ch, meta, intro));
   if (resumeChapter) {
     for (const episode of episodes) {
-      if (episode.id !== episodeId(playableId, resumeChapter.itemId)) continue;
+      if (episode.id !== episodeId(bookId, resumeChapter.itemId)) continue;
       // 章节名保持原样：宿主书详情的大按钮直接拿它当续播文案。
       // 位置为 0 也要标出来，切到新章后按钮才继续显示这一章。
       episode.startAt = resumeAt;
@@ -791,7 +659,7 @@ export async function show({ id, offset }) {
     show: meta,
     episodes,
     related,
-    more: start + PAGE_SIZE < playable.chapters.length,
+    more: start + PAGE_SIZE < result.chapters.length,
   };
 }
 
@@ -937,7 +805,7 @@ function decryptOnce(info, out) {
 
 export async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
-  let tone = toneSetting(pageBookOf(bookId) || bookId);
+  let tone = toneSetting(bookId);
   // 音质进缓存键：宿主切换音质后不能复用上一档的落盘文件。
   const q = quality === 'standard' || quality === 'lossless' ? quality : 'high';
   let info;
@@ -991,7 +859,7 @@ export async function lyrics({ id }) {
   try {
     const chapter = await withClient((c) => c.chapter(bookId, itemId));
     let info = null;
-    const wantedTone = toneSetting(pageBookOf(bookId) || bookId);
+    const wantedTone = toneSetting(bookId);
     try {
       info = await audioInfo(bookId, itemId, wantedTone, 'high');
     } catch {
