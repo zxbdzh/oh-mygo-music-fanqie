@@ -942,12 +942,13 @@ export async function lyrics({ id }) {
   try {
     const chapter = await withClient((c) => c.chapter(bookId, itemId));
     let info = null;
+    const wantedTone = toneSetting(pageBookOf(bookId) || bookId);
     try {
-      info = await audioInfo(bookId, itemId, toneSetting(pageBookOf(bookId) || bookId), 'high');
+      info = await audioInfo(bookId, itemId, wantedTone, 'high');
     } catch {
       /* 没有 playinfo 时用目录里的音色列表逐个试 */
     }
-    const points = await ttsTimePoints(bookId, itemId, info && info.vid);
+    const points = await ttsTimePoints(bookId, itemId, info && info.vid, wantedTone);
     const timed = timePointLRC(points, chapter.paragraphs);
     if (timed) return { lrc: timed };
     // playinfo 的 video_duration 是秒（可能带小数），歌词时间轴要毫秒。
@@ -961,12 +962,15 @@ export async function lyrics({ id }) {
 // 拿错音色时间轴，语音和文字还是会错位。结果按 vid 记下来，少试几次。
 const TTS_TONE_KEY = '{{SECRET_rl5n3x8q}}';
 
-async function ttsTimePoints(bookId, itemId, playVid) {
+async function ttsTimePoints(bookId, itemId, playVid, wantedTone) {
   const book = await catalogueOf(bookId).then((it) => it.book).catch(() => null);
   const stored = host.storage.get(TTS_TONE_KEY);
   const cache = stored && typeof stored === 'object' ? stored : {};
+  // 同一本书同一档设置记住解析结果，下一章不用再把音色逐个试一遍。
+  const bookKey = `${bookId}@${wantedTone || ''}`;
   const tones = [
     ...new Set([
+      ...(cache[bookKey] ? [String(cache[bookKey])] : []),
       ...(playVid && cache[playVid] ? [String(cache[playVid])] : []),
       ...idListOf(book && book.raw && book.raw.tones),
       '1', '2', '4', '5', '6', '74', '91', '93',
@@ -994,6 +998,7 @@ async function ttsTimePoints(bookId, itemId, playVid) {
     if (String(data.vid || '') === String(playVid)) {
       const keys = Object.keys(cache);
       if (keys.length >= 50) delete cache[keys[0]];
+      cache[bookKey] = String(tone);
       cache[playVid] = String(tone);
       host.storage.set(TTS_TONE_KEY, cache);
       return points;

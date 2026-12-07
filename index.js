@@ -11045,11 +11045,12 @@ async function lyrics({ id }) {
   try {
     const chapter = await withClient((c) => c.chapter(bookId, itemId));
     let info = null;
+    const wantedTone = toneSetting(pageBookOf(bookId) || bookId);
     try {
-      info = await audioInfo(bookId, itemId, toneSetting(pageBookOf(bookId) || bookId), "high");
+      info = await audioInfo(bookId, itemId, wantedTone, "high");
     } catch {
     }
-    const points = await ttsTimePoints(bookId, itemId, info && info.vid);
+    const points = await ttsTimePoints(bookId, itemId, info && info.vid, wantedTone);
     const timed = timePointLRC(points, chapter.paragraphs);
     if (timed) return { lrc: timed };
     return { lrc: estimatedLRC(chapter.paragraphs, Number(info && info.duration) * 1e3) };
@@ -11058,12 +11059,14 @@ async function lyrics({ id }) {
   }
 }
 var TTS_TONE_KEY = "{{SECRET_rl5n3x8q}}";
-async function ttsTimePoints(bookId, itemId, playVid) {
+async function ttsTimePoints(bookId, itemId, playVid, wantedTone) {
   const book = await catalogueOf(bookId).then((it) => it.book).catch(() => null);
   const stored = host.storage.get(TTS_TONE_KEY);
   const cache = stored && typeof stored === "object" ? stored : {};
+  const bookKey = `${bookId}@${wantedTone || ""}`;
   const tones = [
     .../* @__PURE__ */ new Set([
+      ...cache[bookKey] ? [String(cache[bookKey])] : [],
       ...playVid && cache[playVid] ? [String(cache[playVid])] : [],
       ...idListOf(book && book.raw && book.raw.tones),
       "1",
@@ -11097,6 +11100,7 @@ async function ttsTimePoints(bookId, itemId, playVid) {
     if (String(data.vid || "") === String(playVid)) {
       const keys = Object.keys(cache);
       if (keys.length >= 50) delete cache[keys[0]];
+      cache[bookKey] = String(tone);
       cache[playVid] = String(tone);
       host.storage.set(TTS_TONE_KEY, cache);
       return points;
