@@ -10367,9 +10367,12 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   const progress = readProgress();
   const old = progress.books[bookId] || {};
   let chapters = null;
-  if (catalogues.has(bookId)) {
+  let book = null;
+  if (catalogues.has(bookId) || !old.title) {
     try {
-      chapters = await catalogues.get(bookId);
+      const catalogue = await catalogueOf(bookId);
+      chapters = catalogue.chapters;
+      book = catalogue.book;
     } catch {
     }
   }
@@ -10382,8 +10385,8 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
     itemId: advance ? String(next.itemId) : String(itemId),
     index: advance ? at + 1 : at >= 0 ? at : Number(old.index),
     title: advance ? next.title : current2 ? current2.title : old.title || "",
-    bookName: old.bookName || meta.name || "",
-    cover: old.cover || meta.imageUrl || "",
+    bookName: old.bookName || meta.name || book && book.title || "",
+    cover: old.cover || meta.imageUrl || book && (book.coverUrl || book.coverUrlHd) || "",
     position: advance ? 0 : Math.max(0, Math.round(Number(position) || 0)),
     duration: Math.max(0, Math.round(Number(duration) || old.duration || 0)),
     at: Date.now()
@@ -10419,6 +10422,7 @@ function continueTracks() {
   return order.map((bookId) => {
     const entry = books[bookId];
     if (!entry || !entry.itemId) return null;
+    if (!entry.title && !entry.bookName) return null;
     return {
       id: episodeId(bookId, entry.itemId),
       name: entry.title || "\u7EE7\u7EED\u6536\u542C",
@@ -10592,7 +10596,7 @@ async function show({ id, offset }) {
     withClient((c) => c.catalog(bookId)),
     signedIn() ? shelfBookIds().catch(() => /* @__PURE__ */ new Set()) : /* @__PURE__ */ new Set()
   ]);
-  catalogues.set(bookId, Promise.resolve(result.chapters));
+  catalogues.set(bookId, Promise.resolve(result));
   const book = result.book || { bookId, title: "" };
   const meta = {
     id: bookId,
@@ -10769,15 +10773,18 @@ async function subscribeShow({ id, on }) {
   }
 }
 var catalogues = /* @__PURE__ */ new Map();
-function chaptersOf(bookId) {
+function catalogueOf(bookId) {
   if (!catalogues.has(bookId)) {
-    const pending = withClient((c) => c.catalog(bookId)).then((result) => result.chapters).catch((err2) => {
+    const pending = withClient((c) => c.catalog(bookId)).catch((err2) => {
       catalogues.delete(bookId);
       throw err2;
     });
     catalogues.set(bookId, pending);
   }
   return catalogues.get(bookId);
+}
+function chaptersOf(bookId) {
+  return catalogueOf(bookId).then((result) => result.chapters);
 }
 async function played({ id }) {
   const { bookId, itemId } = parseEpisodeId(id);

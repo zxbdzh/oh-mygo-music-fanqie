@@ -384,13 +384,14 @@ test('stopped reports the chapter index once signed in', async () => {
 });
 
 test('stopped does nothing without a cookie', async () => {
-  let called = false;
+  const urls = [];
   const plugin = await load(makeHost(), async (url) => {
-    called = true;
+    urls.push(String(url));
     return json(CATALOG_BODY);
   });
   await plugin.stopped({ id: '9001-8002', heard: 5000, duration: 9000, finished: false });
-  assert.equal(called, false);
+  // 本地记位置可以补拉目录，但不能向番茄回传进度。
+  assert.equal(urls.some((url) => url.includes('update_progress') || url.includes('/reader/book/progress')), false);
 });
 
 test('stopped remembers the second and home offers to continue', async () => {
@@ -553,6 +554,27 @@ test('a zero stop report does not erase the saved position', async () => {
   await plugin.stopped({ id: '9001-8001', heard: 3000, duration: 0, position: 0, finished: false });
   const saved = host.storage.get('fanqie.progress');
   assert.equal(saved.books['9001'].position, 42000);
+});
+
+test('home hides a progress entry with no title or book name', async () => {
+  const host = makeHost();
+  host.storage.set('fanqie.progress', {
+    books: { '9001': { itemId: '8001', title: '', bookName: '', position: 0, duration: 0, at: 1 } },
+    order: ['9001'],
+  });
+  const plugin = await load(host, makeFetch({ '/bookmall/tab/v': () => json(BOOKMALL_BODY) }));
+  const page = await plugin.browse({ page: 'home' });
+  assert.equal(page.sections.some((section) => section.title === '继续收听'), false);
+});
+
+test('playing without a show page fills in chapter and book name', async () => {
+  const host = makeHost();
+  const plugin = await load(host, makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
+  // 直接从「继续收听」开播时没有详情页缓存，played 要自己补目录。
+  await plugin.played({ id: '9001-8001' });
+  const saved = host.storage.get('fanqie.progress').books['9001'];
+  assert.equal(saved.title, '第一章');
+  assert.equal(saved.bookName, '测试有声书');
 });
 
 test('commentsOf maps book reviews for the show page', async () => {

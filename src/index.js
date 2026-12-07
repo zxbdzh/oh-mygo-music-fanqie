@@ -172,9 +172,14 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   const progress = readProgress();
   const old = progress.books[bookId] || {};
   let chapters = null;
-  if (catalogues.has(bookId)) {
+  let book = null;
+  // 从「继续收听」直接开播时没有详情页缓存，补一次目录才能记下章名和书名；
+  // 已有标题的记录不再额外请求。
+  if (catalogues.has(bookId) || !old.title) {
     try {
-      chapters = await catalogues.get(bookId);
+      const catalogue = await catalogueOf(bookId);
+      chapters = catalogue.chapters;
+      book = catalogue.book;
     } catch {
       /* 目录取不到就沿用旧记录，不影响本地记位置 */
     }
@@ -188,8 +193,8 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
     itemId: advance ? String(next.itemId) : String(itemId),
     index: advance ? at + 1 : at >= 0 ? at : Number(old.index),
     title: advance ? next.title : current ? current.title : old.title || '',
-    bookName: old.bookName || meta.name || '',
-    cover: old.cover || meta.imageUrl || '',
+    bookName: old.bookName || meta.name || (book && book.title) || '',
+    cover: old.cover || meta.imageUrl || (book && (book.coverUrl || book.coverUrlHd)) || '',
     position: advance ? 0 : Math.max(0, Math.round(Number(position) || 0)),
     duration: Math.max(0, Math.round(Number(duration) || old.duration || 0)),
     at: Date.now(),
@@ -238,6 +243,8 @@ function continueTracks() {
     .map((bookId) => {
       const entry = books[bookId];
       if (!entry || !entry.itemId) return null;
+      // 早期直接开播留下的空记录只有 id，没有章名和书名，显示出来只是一排「继续收听」。
+      if (!entry.title && !entry.bookName) return null;
       return {
         id: episodeId(bookId, entry.itemId),
         name: entry.title || '继续收听',
@@ -445,7 +452,7 @@ export async function show({ id, offset }) {
     signedIn() ? shelfBookIds().catch(() => new Set()) : new Set(),
   ]);
   // 播放结束要按章序号回传进度，目录先留在内存里，避免再请求一次。
-  catalogues.set(bookId, Promise.resolve(result.chapters));
+  catalogues.set(bookId, Promise.resolve(result));
   const book = result.book || { bookId, title: '' };
   const meta = {
     id: bookId,
@@ -663,21 +670,23 @@ export async function subscribeShow({ id, on }) {
 
 // ── 进度回传 ────────────────────────────────────────────────────────────
 
-// 目录缓存：bookId -> Promise<章节数组>，show() 与播放结束共用。
+// 目录缓存：bookId -> Promise<{book, chapters}>，详情页、续播和回传共用。
 const catalogues = new Map();
 
-function chaptersOf(bookId) {
+function catalogueOf(bookId) {
   if (!catalogues.has(bookId)) {
-    const pending = withClient((c) => c.catalog(bookId))
-      .then((result) => result.chapters)
-      .catch((err) => {
-        // 失败的缓存要删掉，否则这本书之后永远报同一个错。
-        catalogues.delete(bookId);
-        throw err;
-      });
+    const pending = withClient((c) => c.catalog(bookId)).catch((err) => {
+      // 失败的缓存要删掉，否则这本书之后永远报同一个错。
+      catalogues.delete(bookId);
+      throw err;
+    });
     catalogues.set(bookId, pending);
   }
   return catalogues.get(bookId);
+}
+
+function chaptersOf(bookId) {
+  return catalogueOf(bookId).then((result) => result.chapters);
 }
 
 // played 在每次开播时由宿主调用：换章就从头记，续播同一章保留上次秒数。
