@@ -380,7 +380,75 @@ test('stopped reports the chapter index once signed in', async () => {
   assert.match(reported, /book_id=9001/);
   assert.match(reported, /item_id=8002/);
   assert.match(reported, /index=1/);
+  // 官方 read_progress 是章内文字位置：5 秒 × 4.5 字/秒 ≈ 23 字。
+  assert.match(reported, /read_progress=23/);
   assert.match(reported, /read_timestamp=\d+/);
+});
+
+test('progress keeps the official position following the play', async () => {
+  const host = signedHost();
+  host.storage.set('fanqie.progress', {
+    books: { '9001': { itemId: '8001', title: '第一章', bookName: '测试有声书', position: 0, duration: 200000, at: 1 } },
+    order: ['9001'],
+  });
+  let reported = '';
+  const plugin = await load(
+    host,
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      update_progress: (url) => {
+        reported = String(url);
+        return json({ code: 0 });
+      },
+    }),
+  );
+  await plugin.progress({ id: '9001-8001', position: 60000 });
+  // 60 秒 × 4.5 字/秒 = 270 字；本地也同步到这一秒。
+  assert.match(reported, /read_progress=270/);
+  assert.equal(host.storage.get('fanqie.progress').books['9001'].position, 60000);
+});
+
+test('the newer official position wins over the local one', async () => {
+  const host = signedHost();
+  const now = Math.floor(Date.now() / 1000) + 10;
+  host.storage.set('fanqie.progress', {
+    books: { '7056': { itemId: '8001', title: '第 5 章 雨夜', bookName: '书架小说', position: 600000, duration: 0, at: Date.now() - 60000 } },
+    order: ['7056'],
+  });
+  const plugin = await load(
+    host,
+    makeFetch({
+      '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      // 官方刚在别处听到 900 字（200 秒），时间戳比本地新。
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '7056', item_id: '8001', read_progress: 900, read_timestamp: now }] }),
+    }),
+  );
+  const page = await plugin.browse({ page: 'home' });
+  const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
+  assert.equal(track.startAt, 200000);
+});
+
+test('a newer local position beats an older official one', async () => {
+  const host = signedHost();
+  host.storage.set('fanqie.progress', {
+    books: { '7056': { itemId: '8001', title: '第 5 章 雨夜', bookName: '书架小说', position: 600000, duration: 0, at: Date.now() - 60000 } },
+    order: ['7056'],
+  });
+  const plugin = await load(
+    host,
+    makeFetch({
+      '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/reader/book/progress': () => json(READ_PROGRESS),
+    }),
+  );
+  const page = await plugin.browse({ page: 'home' });
+  const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
+  assert.equal(track.startAt, 600000);
 });
 
 test('stopped does nothing without a cookie', async () => {

@@ -190,13 +190,14 @@ export async function removeFromShelf(bookId) {
 
 // ── 进度 ────────────────────────────────────────────────────────────────
 
-// 番茄只认章级进度：index 是章节序号，read_timestamp 是秒。
-export async function reportProgress(bookId, itemId, index) {
+// 番茄进度以「章内文字位置」为准：read_progress 是字数偏移，index 实测恒为 0。
+// 听书位置由调用方按朗读速度换算后传入，官方 App 才能看到真实进度。
+export async function reportProgress(bookId, itemId, index, readProgress = 0) {
   await webFetch('/api/reader/book/update_progress', {
     query: [
       ['book_id', String(bookId)],
       ['item_id', String(itemId)],
-      ['read_progress', String(index)],
+      ['read_progress', String(readProgress)],
       ['index', String(index)],
       ['read_timestamp', String(Math.floor(Date.now() / 1000))],
       ['genre_type', '1'],
