@@ -10544,50 +10544,11 @@ async function stopped({ id, heard }) {
   } catch {
   }
 }
-var SHELF_PLAYLIST = { id: "fanqie-shelf", name: "\u756A\u8304\u4E66\u67B6", mine: true, fixed: true };
-async function shelfTrack(book) {
-  const bookId = String(book.book_id);
-  const chapters = await chaptersOf(bookId).catch(() => []);
-  const progressItem = book.progress ? String(book.progress.item_id || "") : "";
-  const index = progressItem && progressItem !== "0" ? chapters.findIndex((chapter2) => String(chapter2.itemId) === progressItem) : -1;
-  const chapter = index >= 0 ? chapters[index] : chapters[0];
-  if (!chapter) return null;
-  return {
-    id: `${bookId}-${chapter.itemId}`,
-    name: book.book_name || "\u672A\u77E5\u4E66\u540D",
-    showId: bookId,
-    description: index >= 0 ? `\u542C\u5230\u7B2C ${index + 1} \u7AE0` : "\u4ECE\u7B2C\u4E00\u7AE0\u5F00\u59CB",
-    duration: estimateDuration(chapter),
-    artists: [],
-    album: { name: "\u756A\u8304\u4E66\u67B6", imageUrl: book.thumb_url || "" }
-  };
-}
-async function playlists() {
-  if (!signedIn()) return [];
-  return [{ ...SHELF_PLAYLIST }];
-}
-async function playlist({ id }) {
-  if (id !== SHELF_PLAYLIST.id) throw failure2("unavailable", "\u6CA1\u6709\u8FD9\u4E2A\u6B4C\u5355");
-  const books = await shelfBooks();
-  const rows = [];
-  for (let i = 0; i < books.length; i += 4) {
-    const batch = books.slice(i, i + 4);
-    const tracks = await Promise.all(batch.map((book) => shelfTrack(book)));
-    rows.push(...tracks.filter(Boolean));
-  }
-  return {
-    ...SHELF_PLAYLIST,
-    imageUrl: books.find((book) => book.thumb_url)?.thumb_url || "",
-    tracks: rows
-  };
-}
 export {
   account,
   browse,
   home,
   lyrics,
-  playlist,
-  playlists,
   search,
   show,
   shows,
