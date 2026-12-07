@@ -7,6 +7,7 @@
  * 这里的代码由 build.mjs 打包成根目录 index.js，宿主只加载那一个文件。
  */
 import { FanqieClient, SEARCH_TABS } from './vendor/openfanqie/index.js';
+import { estimatedLRC, lrcTime } from './lrc.js';
 import {
   signedIn,
   signIn,
@@ -220,9 +221,9 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   const old = progress.books[bookId] || {};
   let chapters = null;
   let book = null;
-  // 从「继续收听」直接开播时没有详情页缓存，补一次目录才能记下章名和书名；
-  // 已有标题的记录不再额外请求。
-  if (catalogues.has(bookId) || !old.title) {
+  // 从「继续收听」直接开播时没有详情页缓存，补一次目录才能记下章名、书名和简介；
+  // 已有这些信息的记录不再额外请求。
+  if (catalogues.has(bookId) || !old.title || !old.intro) {
     try {
       const catalogue = await catalogueOf(bookId);
       chapters = catalogue.chapters;
@@ -247,6 +248,8 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
     title: advance ? next.title : current ? current.title : old.title || '',
     bookName: old.bookName || meta.name || (book && book.title) || '',
     cover: old.cover || meta.imageUrl || (book && (book.coverUrl || book.coverUrlHd)) || '',
+    // 简介随书缓存：历史页和续播卡片没有详情页，靠这条撑起播放页「简介」。
+    intro: old.intro || (book ? showDescription(book) : ''),
     position: advance ? 0 : Math.max(0, Math.round(Number(position) || 0)),
     duration: durationMs,
     at: Date.now(),
@@ -368,7 +371,8 @@ async function progressTracks() {
         id: episodeId(showId, itemId),
         name: (chapter && chapter.title) || (book && book.title) || '继续收听',
         showId,
-        description: heardText(startAt),
+        // 播放页「简介」直接读条目描述：续播点之外也要带上书的简介。
+        description: [heardText(startAt), book ? showDescription(book) : ''].filter(Boolean).join('\n'),
         duration,
         artists: book && book.author ? [{ name: book.author }] : [],
         album: {
@@ -415,7 +419,8 @@ function continueTracks() {
         artists: entry.bookName ? [{ name: entry.bookName }] : [],
         album: { name: entry.bookName || '', imageUrl: entry.cover || '' },
         startAt: Number(entry.position) || 0,
-        description: heardText(entry.position),
+        // 本地记录里存了书的简介就带出来，播放页「简介」不再是空的。
+        description: [heardText(entry.position), entry.intro || ''].filter(Boolean).join('\n'),
         at: Number(entry.at) || 0,
       };
     })
@@ -905,15 +910,6 @@ export async function stream({ id, quality }) {
 
 // ── 字幕 ────────────────────────────────────────────────────────────────
 
-function lrcTime(ms) {
-  const total = Math.max(0, Math.round(ms));
-  const minutes = Math.floor(total / 60000);
-  const seconds = Math.floor((total % 60000) / 1000);
-  const hundredths = Math.floor((total % 1000) / 10);
-  const two = (n) => String(n).padStart(2, '0');
-  return `[${two(minutes)}:${two(seconds)}.${two(hundredths)}]`;
-}
-
 // speech_text 每行：`[起始,0]<起始,时长,0>文本`
 function toLRC(speechText) {
   const lines = [];
@@ -927,7 +923,7 @@ function toLRC(speechText) {
 }
 
 export async function lyrics({ id }) {
-  const { itemId } = parseEpisodeId(id);
+  const { bookId, itemId } = parseEpisodeId(id);
   const query = new URLSearchParams({
     item_id: String(itemId),
     genre: '4',
@@ -936,9 +932,21 @@ export async function lyrics({ id }) {
     app_name: 'gold_browser',
   });
   const res = await fetch(`${SPEECH_HOST}${SPEECH_PATH}?${query}`);
-  if (!res.ok) return { lrc: '' };
-  const body = await res.json();
-  return { lrc: toLRC(body && body.data && body.data.speech_text) };
+  const body = res.ok ? await res.json() : null;
+  const lrc = toLRC(body && body.data && body.data.speech_text);
+  if (lrc) return { lrc };
+  // 文字版官方不下发字幕：用章节正文和真实音频时长拼一个估算时间轴，
+  // 否则歌词页永远是空的。取不到就照旧返回空，不影响播放。
+  try {
+    const [info, chapter] = await Promise.all([
+      audioInfo(bookId, itemId, '0', 'high'),
+      withClient((c) => c.chapter(bookId, itemId)),
+    ]);
+    // playinfo 的 video_duration 是秒（可能带小数），歌词时间轴要毫秒。
+    return { lrc: estimatedLRC(chapter.paragraphs, Number(info.duration) * 1000) };
+  } catch {
+    return { lrc: '' };
+  }
 }
 
 // ── 喜欢与订阅 ──────────────────────────────────────────────────────────

@@ -322,6 +322,14 @@ test('lyrics turns speech_text into LRC', async () => {
   assert.equal(result.lrc, '[00:02.31]第一句\n[01:01.23]第二句');
 });
 
+// 文字版没有官方字幕，正文按字数比例铺满真实时长，生成估算时间轴。
+test('estimated LRC spreads the chapter text over the duration', async () => {
+  const { estimatedLRC } = await import(new URL('../src/lrc.js', import.meta.url).href);
+  assert.equal(estimatedLRC(['一二三四', '  五六  '], 60000), '[00:00.00]一二三四\n[00:40.00]五六');
+  assert.equal(estimatedLRC([], 60000), '');
+  assert.equal(estimatedLRC(['正文'], 0), '');
+});
+
 test('a throttled empty body retries with a fresh device', async () => {
   const host = makeHost();
   let calls = 0;
@@ -485,6 +493,8 @@ test('history browse lists every book with progress', async () => {
   assert.equal(track.name, '第二章');
   // 5000/10000 × 450 字 ÷ 4.5 字/秒 = 50 秒
   assert.equal(track.startAt, 50000);
+  // 从历史直接开播时播放页也要有简介，不能只有续播时间。
+  assert.match(track.description, /评分 9\.1/);
 });
 
 test('history plays the audio edition of a text book', async () => {
@@ -682,7 +692,7 @@ test('the newer official position wins over the local one', async () => {
   const page = await plugin.browse({ page: 'history' });
   const track = page.sections[0].tracks[0];
   assert.equal(track.startAt, 18000);
-  assert.equal(track.description, '上次听到 0:18');
+  assert.match(track.description, /^上次听到 0:18\n评分 9\.1/);
 });
 
 test('a newer local position beats an older official one', async () => {
@@ -703,6 +713,18 @@ test('a newer local position beats an older official one', async () => {
   const page = await plugin.browse({ page: 'history' });
   const track = page.sections[0].tracks[0];
   assert.equal(track.startAt, 600000);
+});
+
+// 从「继续收听」直接开播没有详情页，本地进度也要补上简介供播放页显示。
+test('local progress keeps the book intro for the player About tab', async () => {
+  const host = makeHost();
+  host.storage.set('fanqie.progress', {
+    books: { '9001': { itemId: '8001', title: '第一章', bookName: '测试有声书', position: 1000, duration: 0, at: 1 } },
+    order: ['9001'],
+  });
+  const plugin = await load(host, makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
+  await plugin.progress({ id: '9001-8001', position: 2000 });
+  assert.match(host.storage.get('fanqie.progress').books['9001'].intro, /评分 9\.1/);
 });
 
 test('stopped does nothing without a cookie', async () => {
@@ -747,8 +769,8 @@ test('stopped remembers the second and history offers to continue', async () => 
   assert.equal(tracks[0].id, '9001-8001');
   assert.equal(tracks[0].startAt, 120000);
   assert.equal(tracks[0].album.name, '测试有声书');
-  // 列表副标题直接给上次听到的位置。
-  assert.equal(tracks[0].description, '上次听到 2:00');
+  // 列表副标题给上次听到的位置，并带上书的简介供播放页使用。
+  assert.match(tracks[0].description, /^上次听到 2:00\n评分 9\.1/);
   // 宿主没给总长时按目录字数估算，列表才不是 0:00。
   assert.equal(tracks[0].duration, 200000);
   assert.equal(tracks[1].id, '7056-8001');

@@ -10098,6 +10098,30 @@ ensureKey_fn = async function(version) {
 };
 _keyTried = new WeakMap();
 
+// src/lrc.js
+init_buffer_global();
+function lrcTime(ms) {
+  const total = Math.max(0, Math.round(ms));
+  const minutes = Math.floor(total / 6e4);
+  const seconds = Math.floor(total % 6e4 / 1e3);
+  const hundredths = Math.floor(total % 1e3 / 10);
+  const two = (n) => String(n).padStart(2, "0");
+  return `[${two(minutes)}:${two(seconds)}.${two(hundredths)}]`;
+}
+function estimatedLRC(paragraphs, durationMs) {
+  const rows = (Array.isArray(paragraphs) ? paragraphs : []).map((line) => String(line).replace(/\s+/g, " ").trim()).filter(Boolean);
+  const total = Math.max(0, Number(durationMs) || 0);
+  if (rows.length === 0 || total <= 0) return "";
+  const chars = rows.reduce((n, line) => n + line.length, 0);
+  if (chars <= 0) return "";
+  let at = 0;
+  return rows.map((text2) => {
+    const stamp = lrcTime(at);
+    at += text2.length / chars * total;
+    return stamp + text2;
+  }).join("\n");
+}
+
 // src/web.js
 init_buffer_global();
 var ORIGIN = "https://fanqienovel.com";
@@ -10409,7 +10433,7 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   const old = progress2.books[bookId] || {};
   let chapters = null;
   let book = null;
-  if (catalogues.has(bookId) || !old.title) {
+  if (catalogues.has(bookId) || !old.title || !old.intro) {
     try {
       const catalogue = await catalogueOf(bookId);
       chapters = catalogue.chapters;
@@ -10430,6 +10454,8 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
     title: advance ? next.title : current2 ? current2.title : old.title || "",
     bookName: old.bookName || meta.name || book && book.title || "",
     cover: old.cover || meta.imageUrl || book && (book.coverUrl || book.coverUrlHd) || "",
+    // 简介随书缓存：历史页和续播卡片没有详情页，靠这条撑起播放页「简介」。
+    intro: old.intro || (book ? showDescription(book) : ""),
     position: advance ? 0 : Math.max(0, Math.round(Number(position) || 0)),
     duration: durationMs,
     at: Date.now()
@@ -10524,7 +10550,8 @@ async function progressTracks() {
         id: episodeId(showId, itemId),
         name: chapter && chapter.title || book && book.title || "\u7EE7\u7EED\u6536\u542C",
         showId,
-        description: heardText(startAt),
+        // 播放页「简介」直接读条目描述：续播点之外也要带上书的简介。
+        description: [heardText(startAt), book ? showDescription(book) : ""].filter(Boolean).join("\n"),
         duration,
         artists: book && book.author ? [{ name: book.author }] : [],
         album: {
@@ -10564,7 +10591,8 @@ function continueTracks() {
       artists: entry.bookName ? [{ name: entry.bookName }] : [],
       album: { name: entry.bookName || "", imageUrl: entry.cover || "" },
       startAt: Number(entry.position) || 0,
-      description: heardText(entry.position),
+      // 本地记录里存了书的简介就带出来，播放页「简介」不再是空的。
+      description: [heardText(entry.position), entry.intro || ""].filter(Boolean).join("\n"),
       at: Number(entry.at) || 0
     };
   }).filter(Boolean).slice(0, 20);
@@ -10956,14 +10984,6 @@ async function stream({ id, quality }) {
     size: Number(result.bytes) || info.size
   };
 }
-function lrcTime(ms) {
-  const total = Math.max(0, Math.round(ms));
-  const minutes = Math.floor(total / 6e4);
-  const seconds = Math.floor(total % 6e4 / 1e3);
-  const hundredths = Math.floor(total % 1e3 / 10);
-  const two = (n) => String(n).padStart(2, "0");
-  return `[${two(minutes)}:${two(seconds)}.${two(hundredths)}]`;
-}
 function toLRC(speechText) {
   const lines = [];
   for (const row of String(speechText || "").split("\n")) {
@@ -10975,7 +10995,7 @@ function toLRC(speechText) {
   return lines.map((line) => lrcTime(line.start) + line.text).join("\n");
 }
 async function lyrics({ id }) {
-  const { itemId } = parseEpisodeId(id);
+  const { bookId, itemId } = parseEpisodeId(id);
   const query = new URLSearchParams({
     item_id: String(itemId),
     genre: "4",
@@ -10984,9 +11004,18 @@ async function lyrics({ id }) {
     app_name: "gold_browser"
   });
   const res = await fetch(`${SPEECH_HOST}${SPEECH_PATH}?${query}`);
-  if (!res.ok) return { lrc: "" };
-  const body = await res.json();
-  return { lrc: toLRC(body && body.data && body.data.speech_text) };
+  const body = res.ok ? await res.json() : null;
+  const lrc = toLRC(body && body.data && body.data.speech_text);
+  if (lrc) return { lrc };
+  try {
+    const [info, chapter] = await Promise.all([
+      audioInfo(bookId, itemId, "0", "high"),
+      withClient((c) => c.chapter(bookId, itemId))
+    ]);
+    return { lrc: estimatedLRC(chapter.paragraphs, Number(info.duration) * 1e3) };
+  } catch {
+    return { lrc: "" };
+  }
 }
 async function subscribeShow({ id, on }) {
   try {
