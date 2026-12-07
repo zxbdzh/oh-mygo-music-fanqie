@@ -735,6 +735,35 @@ test('a newer local position beats an older official one', async () => {
   assert.equal(track.startAt, 600000);
 });
 
+// 官方进度可能是在手机上读书读到的另一章：本地有收听记录时不能换章。
+test('official progress in another chapter does not move the local listening chapter', async () => {
+  const host = signedHost();
+  host.storage.set('fanqie.progress', {
+    books: { '9001': { itemId: '8001', title: '第一章', bookName: '测试有声书', position: 120000, duration: 200000, at: Date.now() - 60000 } },
+    order: ['9001'],
+  });
+  const plugin = await load(
+    host,
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      // 官方在另一章（8002）、时间更新。
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '9001', item_id: '8002', read_progress: 5000, read_timestamp: Math.floor(Date.now() / 1000) }] }),
+    }),
+  );
+  const page = await plugin.show({ id: '9001' });
+  const first = page.episodes.find((episode) => episode.id === '9001-8001');
+  const second = page.episodes.find((episode) => episode.id === '9001-8002');
+  // 续播点留在本地那一章，位置也用本地秒数。
+  assert.equal(first.resume, true);
+  assert.equal(first.startAt, 120000);
+  assert.equal(second.resume, undefined);
+  assert.match(page.show.description, /^上次听到 第一章 · 2:00/);
+  // 历史记录同样保留本地那一章。
+  const history = await plugin.browse({ page: 'history' });
+  assert.equal(history.sections[0].tracks[0].id, '9001-8001');
+});
+
 // 从「继续收听」直接开播没有详情页，本地进度也要补上简介供播放页显示。
 test('local progress keeps the book intro for the player About tab', async () => {
   const host = makeHost();

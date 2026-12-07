@@ -10556,9 +10556,12 @@ async function listenShow(book) {
 }
 function mergeTracks(local, remote) {
   const byBook = /* @__PURE__ */ new Map();
-  for (const track of local.concat(remote)) {
-    const old = byBook.get(String(track.showId));
-    if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
+  for (const track of remote) byBook.set(String(track.showId), track);
+  for (const track of local) {
+    const book = String(track.showId);
+    const old = byBook.get(book);
+    if (old && String(old.id) === String(track.id) && Number(old.at) > Number(track.at)) continue;
+    byBook.set(book, track);
   }
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
@@ -10780,15 +10783,21 @@ function lastHeardOf(bookId, chapters, rows) {
   const row = (rows || []).find((item) => String(item.book_id) === String(bookId)) || null;
   const localAt = Number(local && local.at) || 0;
   const serverAt = Number(row && row.read_timestamp) * 1e3 || 0;
-  if (local && local.itemId && localAt >= serverAt) {
+  const rowChapter = row ? chapters.find((item) => String(item.itemId) === String(row.item_id)) : null;
+  if (local && local.itemId && rowChapter && String(row.item_id) === String(local.itemId) && serverAt > localAt) {
+    return {
+      itemId: String(row.item_id),
+      position: readProgressToPosition(row.read_progress, estimateDuration(rowChapter)),
+      at: serverAt
+    };
+  }
+  if (local && local.itemId) {
     return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0), at: localAt };
   }
-  if (!row) return null;
-  const chapter = chapters.find((item) => String(item.itemId) === String(row.item_id));
-  if (!chapter) return null;
+  if (!rowChapter) return null;
   return {
     itemId: String(row.item_id),
-    position: readProgressToPosition(row.read_progress, estimateDuration(chapter)),
+    position: readProgressToPosition(row.read_progress, estimateDuration(rowChapter)),
     at: serverAt
   };
 }

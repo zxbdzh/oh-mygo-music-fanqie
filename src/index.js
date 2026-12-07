@@ -334,12 +334,18 @@ async function listenShow(book) {
   };
 }
 
-// 本地和官方各记一份进度，同一本书取更新的那条；首页、我的听书和历史记录共用。
+// 本地和官方各记一份进度，同一本书只留一条；首页、我的听书和历史记录共用。
+// 官方进度可能来自在手机上读书（不是听书），章节和这里正在听的往往不同：
+// 没有本地记录才信它，有本地记录时只让它把同一章的位置往后补，不能换章。
 function mergeTracks(local, remote) {
   const byBook = new Map();
-  for (const track of local.concat(remote)) {
-    const old = byBook.get(String(track.showId));
-    if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
+  for (const track of remote) byBook.set(String(track.showId), track);
+  for (const track of local) {
+    const book = String(track.showId);
+    const old = byBook.get(book);
+    // 同一章按时间取更新的那条；章节不同（别处读到的另一章）一律以本地收听为准。
+    if (old && String(old.id) === String(track.id) && Number(old.at) > Number(track.at)) continue;
+    byBook.set(book, track);
   }
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
@@ -601,22 +607,30 @@ async function relatedShows(book, bookId) {
   return out.slice(0, 12);
 }
 
-// 详情页的续播点：官方进度（跨设备）和本地秒级记录取更新的那条。
+// 详情页的续播点：以本地秒级记录为准；官方进度只有在同一章、且更新时才采用。
+// 官方进度常是手机上读书读到的另一章，直接采用会让「上次听到」跳到没在听的章节。
 function lastHeardOf(bookId, chapters, rows) {
   const local = readProgress().books[String(bookId)] || null;
   const row = (rows || []).find((item) => String(item.book_id) === String(bookId)) || null;
   const localAt = Number(local && local.at) || 0;
   const serverAt = Number(row && row.read_timestamp) * 1000 || 0;
-  if (local && local.itemId && localAt >= serverAt) {
+  const rowChapter = row ? chapters.find((item) => String(item.itemId) === String(row.item_id)) : null;
+  // 同一章的官方进度更靠后时，用它把位置往前补。
+  if (local && local.itemId && rowChapter && String(row.item_id) === String(local.itemId) && serverAt > localAt) {
+    return {
+      itemId: String(row.item_id),
+      position: readProgressToPosition(row.read_progress, estimateDuration(rowChapter)),
+      at: serverAt,
+    };
+  }
+  if (local && local.itemId) {
     return { itemId: String(local.itemId), position: Math.max(0, Number(local.position) || 0), at: localAt };
   }
-  if (!row) return null;
-  const chapter = chapters.find((item) => String(item.itemId) === String(row.item_id));
-  if (!chapter) return null;
+  if (!rowChapter) return null;
   // 官方只有章内万分比，按估算的章长换回秒。
   return {
     itemId: String(row.item_id),
-    position: readProgressToPosition(row.read_progress, estimateDuration(chapter)),
+    position: readProgressToPosition(row.read_progress, estimateDuration(rowChapter)),
     at: serverAt,
   };
 }
