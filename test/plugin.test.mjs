@@ -303,6 +303,35 @@ const SHELF_CATALOG = {
     item_data_list: [{ item_id: '8001', title: '第 5 章 雨夜', chapter_word_number: 900 }],
   },
 };
+// 文字版和音频版：文字版带 related_audio_bookids，听书时应换成音频版。
+const TEXT_CATALOG = {
+  code: 0,
+  data: {
+    book_info: {
+      book_id: '7001',
+      book_name: '文字版',
+      book_type: '0',
+      is_ebook: '1',
+      original_book_name: '音频版',
+      related_audio_bookids: '[7002]',
+    },
+    item_data_list: [
+      { item_id: '8001', title: '第1章 甲', chapter_word_number: 900 },
+      { item_id: '8002', title: '第2章 乙', chapter_word_number: 900 },
+    ],
+  },
+};
+const AUDIO_CATALOG = {
+  code: 0,
+  data: {
+    book_info: { book_id: '7002', book_name: '音频版', book_type: '1', author: '作者丙' },
+    item_data_list: [
+      { item_id: '9001', title: '001集 甲', chapter_word_number: 900 },
+      { item_id: '9002', title: '002集 甲', chapter_word_number: 900 },
+      { item_id: '9003', title: '003集 乙', chapter_word_number: 900 },
+    ],
+  },
+};
 const READ_PROGRESS = {
   code: 0,
   data: [{ book_id: '7056', item_id: '8001', index: 4, read_timestamp: 1700000000 }],
@@ -388,6 +417,102 @@ test('history browse lists every book with progress', async () => {
   assert.equal(track.name, '第二章');
   // 5000/10000 × 450 字 ÷ 4.5 字/秒 = 50 秒
   assert.equal(track.startAt, 50000);
+});
+
+test('history plays the audio edition of a text book', async () => {
+  const host = signedHost();
+  // 本地还留着文字版的旧记录：映射后要让位给音频版，只剩一条。
+  host.storage.set('fanqie.progress', {
+    books: {
+      '7001': {
+        itemId: '8002',
+        title: '第2章 乙',
+        bookName: '文字版',
+        position: 120000,
+        duration: 200000,
+        at: 1800000000000,
+      },
+    },
+    order: ['7001'],
+  });
+  const plugin = await load(
+    host,
+    makeFetch({
+      '/directory/all_items/v': (url) =>
+        json(String(url).includes('book_id=7001') ? TEXT_CATALOG : AUDIO_CATALOG),
+      '/reader/book/progress': () =>
+        json({
+          code: 0,
+          data: [{ book_id: '7001', item_id: '8002', read_progress: 5000, read_timestamp: 1700000000 }],
+        }),
+    }),
+  );
+  const page = await plugin.browse({ page: 'history' });
+  const tracks = page.sections[0].tracks;
+  assert.equal(tracks.length, 1);
+  const track = tracks[0];
+  // 音频版把「甲」拆成两集，按标题要落到 003集 乙，而不是文字版里的第二条 9002。
+  assert.equal(track.id, '7002-9003');
+  assert.equal(track.showId, '7002');
+  assert.equal(track.name, '003集 乙');
+  assert.equal(track.album.name, '音频版');
+  // 章内万分比按音频版章长换算：900 字 ≈ 200 秒，半程 100 秒。
+  assert.equal(track.startAt, 100000);
+});
+
+test('history splits a text chapter across audio episodes by progress', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/directory/all_items/v': (url) =>
+        json(String(url).includes('book_id=7001') ? TEXT_CATALOG : AUDIO_CATALOG),
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '7001', item_id: '8001', read_progress: 7500, read_timestamp: 1700000000 }] }),
+    }),
+  );
+  const page = await plugin.browse({ page: 'history' });
+  const track = page.sections[0].tracks[0];
+  // 文字版第1章「甲」在音频版是 9001/9002 两集；75% 应落在第二集一半。
+  assert.equal(track.id, '7002-9002');
+  assert.equal(track.name, '002集 甲');
+  assert.equal(track.startAt, 100000);
+});
+
+test('history keeps long audio book ids intact', async () => {
+  const bigText = {
+    code: 0,
+    data: {
+      book_info: {
+        book_id: '7100',
+        book_name: '长篇文字',
+        book_type: '0',
+        is_ebook: '1',
+        original_book_name: '长篇音频',
+        related_audio_bookids: '[7413646755557805081]',
+      },
+      item_data_list: [{ item_id: '8100', title: '第1章 开始', chapter_word_number: 900 }],
+    },
+  };
+  const bigAudio = {
+    code: 0,
+    data: {
+      book_info: { book_id: '7413646755557805081', book_name: '长篇音频', book_type: '1' },
+      item_data_list: [{ item_id: '9100', title: '001集 开始', chapter_word_number: 900 }],
+    },
+  };
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/directory/all_items/v': (url) => json(String(url).includes('book_id=7100') ? bigText : bigAudio),
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '7100', item_id: '8100', read_progress: 0, read_timestamp: 1700000000 }] }),
+    }),
+  );
+  const page = await plugin.browse({ page: 'history' });
+  const track = page.sections[0].tracks[0];
+  // 书号超过安全整数，不能先 JSON.parse 成数字，否则末几位会被抹掉。
+  assert.equal(track.showId, '7413646755557805081');
+  assert.equal(track.id, '7413646755557805081-9100');
 });
 
 test('history browse asks to sign in without a cookie', async () => {

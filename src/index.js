@@ -241,6 +241,69 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   return entry;
 }
 
+// 目录里的 id 列表可能是 JSON（related_audio_bookids），也可能带空格或引号。
+// 不能用 JSON.parse：书号超过 JS 安全整数，解析数字会丢末几位，变成不存在的书。
+function idListOf(value) {
+  return String(value || '').match(/\d{4,}/g) || [];
+}
+
+// 网页阅读进度记在文字版上（book_type 0 / is_ebook），直接播只有 TTS 朗读、没有字幕。
+// 换成音频版：优先 original_book_name 同名的，其次章节数相近（10% 以内）的，避免套错版本。
+async function audioEditionOf(book, chapters) {
+  const raw = (book && book.raw) || {};
+  if (!(raw.has_match_audio_books === 'true' || raw.book_type === '0' || raw.is_ebook === '1')) {
+    return null;
+  }
+  const ids = [];
+  for (const id of [raw.related_audio_book_id, ...idListOf(raw.related_audio_bookids)]) {
+    const text = String(id || '');
+    if (text && text !== '0' && text !== String(book.bookId) && !ids.includes(text)) ids.push(text);
+  }
+  if (ids.length === 0) return null;
+  const wanted = String(raw.original_book_name || '').trim();
+  // 同名音频版可能有多本（改版重发过），章节数与文字版最接近的才是同一部。
+  let sameName = null;
+  let nearby = null;
+  for (const id of ids) {
+    let audio = null;
+    try {
+      audio = await catalogueOf(id);
+    } catch {
+      continue;
+    }
+    if (!audio.book) continue;
+    const diff = Math.abs(audio.chapters.length - chapters.length);
+    if (wanted && audio.book.title === wanted) {
+      if (!sameName || diff < sameName.diff) sameName = { audio, diff };
+      continue;
+    }
+    if (chapters.length > 0 && diff <= chapters.length * 0.1) {
+      if (!nearby || diff < nearby.diff) nearby = { audio, diff };
+    }
+  }
+  return (sameName || nearby || {}).audio || null;
+}
+
+// 去掉「第12章/003集」这类编号，只留标题本身，用于跨版本对章。
+function chapterTitle(title) {
+  return String(title || '')
+    .replace(/^第[0-9零一二三四五六七八九十百千两]+[章话回节]\s*/, '')
+    .replace(/^\d+\s*集\s*/, '')
+    .trim();
+}
+
+// 音频版常把文字版一章拆成多集（两集同名），按序号直接套会整体错章。
+// 按标题找到同名集；同名多集时用章内万分比落到对应那一集，并返回集内比例。
+function audioChapterFor(chapters, textChapter, readProgress) {
+  const wanted = chapterTitle(textChapter.title);
+  if (!wanted) return null;
+  const same = chapters.filter((chapter) => chapterTitle(chapter.title) === wanted);
+  if (same.length === 0) return null;
+  const share = Math.min(0.999, Math.max(0, Number(readProgress) / 10000 || 0));
+  const slot = Math.min(same.length - 1, Math.floor(share * same.length));
+  return { chapter: same[slot], share: same.length > 1 ? share * same.length - slot : share };
+}
+
 // 官方全量进度映射成可播放条目：数据源不止书架，书名、章节标题和时长从目录补。
 // 听书历史页需要把失败显示出来，所以这里不吞错误，首页的 remoteContinue 再兜底。
 async function progressTracks() {
@@ -248,23 +311,40 @@ async function progressTracks() {
   return Promise.all(
     rows.map(async (progress) => {
       const bookId = String(progress.book_id);
-      const itemId = String(progress.item_id);
       let book = null;
       let chapter = null;
+      let showId = bookId;
+      let itemId = String(progress.item_id);
+      let mappedShare = null;
       try {
         const catalogue = await catalogueOf(bookId);
         book = catalogue.book;
         chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
+        // 文字版换成音频版，按标题找到同一章；换不了就沿用文字版。
+        const audio = chapter ? await audioEditionOf(book, catalogue.chapters) : null;
+        if (audio && audio.book) {
+          const mapped = audioChapterFor(audio.chapters, chapter, progress.read_progress);
+          if (mapped) {
+            book = audio.book;
+            chapter = mapped.chapter;
+            showId = String(audio.book.bookId);
+            itemId = String(mapped.chapter.itemId);
+            mappedShare = mapped.share;
+          }
+        }
       } catch {
         /* 目录取不到就留空，不影响续播 */
       }
       // 官方进度不带音频总长，用目录字数补一个估算值，列表不再显示 0:00。
       const duration = chapter ? estimateDuration(chapter) : 0;
-      const startAt = readProgressToPosition(progress.read_progress, duration);
+      // 映射到音频版时用集内比例；留在文字版才按万分比直接换算。
+      const startAt = mappedShare === null
+        ? readProgressToPosition(progress.read_progress, duration)
+        : Math.round(mappedShare * duration);
       return {
-        id: episodeId(bookId, itemId),
+        id: episodeId(showId, itemId),
         name: (chapter && chapter.title) || (book && book.title) || '继续收听',
-        showId: bookId,
+        showId,
         description: heardText(startAt),
         duration,
         artists: book && book.author ? [{ name: book.author }] : [],
@@ -275,6 +355,8 @@ async function progressTracks() {
         // 官方位置是章内万分比，按估算的章长换回秒。
         startAt,
         at: Number(progress.read_timestamp) * 1000 || 0,
+        // 文字版映射到音频版时记下原书号，合并本地旧记录时用它去重。
+        editionOf: showId === bookId ? '' : bookId,
       };
     }),
   );
@@ -282,8 +364,11 @@ async function progressTracks() {
 
 // 本地和官方各记一份进度，同一本书取更新的那条；首页和听书历史共用。
 function mergeTracks(local, remote) {
+  // 远端把文字版映射成音频版后，本地还留着同一本文字版的旧记录，让位给音频版。
+  const superseded = new Set(remote.map((track) => String(track.editionOf || '')).filter(Boolean));
   const byBook = new Map();
   for (const track of local.concat(remote)) {
+    if (!track.editionOf && superseded.has(String(track.showId))) continue;
     const old = byBook.get(String(track.showId));
     if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
   }

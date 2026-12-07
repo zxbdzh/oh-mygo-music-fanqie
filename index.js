@@ -10425,26 +10425,87 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   writeProgress(progress2.books, [bookId, ...progress2.order.filter((id) => id !== bookId)]);
   return entry;
 }
+function idListOf(value) {
+  return String(value || "").match(/\d{4,}/g) || [];
+}
+async function audioEditionOf(book, chapters) {
+  const raw = book && book.raw || {};
+  if (!(raw.has_match_audio_books === "true" || raw.book_type === "0" || raw.is_ebook === "1")) {
+    return null;
+  }
+  const ids = [];
+  for (const id of [raw.related_audio_book_id, ...idListOf(raw.related_audio_bookids)]) {
+    const text2 = String(id || "");
+    if (text2 && text2 !== "0" && text2 !== String(book.bookId) && !ids.includes(text2)) ids.push(text2);
+  }
+  if (ids.length === 0) return null;
+  const wanted = String(raw.original_book_name || "").trim();
+  let sameName = null;
+  let nearby = null;
+  for (const id of ids) {
+    let audio = null;
+    try {
+      audio = await catalogueOf(id);
+    } catch {
+      continue;
+    }
+    if (!audio.book) continue;
+    const diff = Math.abs(audio.chapters.length - chapters.length);
+    if (wanted && audio.book.title === wanted) {
+      if (!sameName || diff < sameName.diff) sameName = { audio, diff };
+      continue;
+    }
+    if (chapters.length > 0 && diff <= chapters.length * 0.1) {
+      if (!nearby || diff < nearby.diff) nearby = { audio, diff };
+    }
+  }
+  return (sameName || nearby || {}).audio || null;
+}
+function chapterTitle(title) {
+  return String(title || "").replace(/^第[0-9零一二三四五六七八九十百千两]+[章话回节]\s*/, "").replace(/^\d+\s*集\s*/, "").trim();
+}
+function audioChapterFor(chapters, textChapter, readProgress2) {
+  const wanted = chapterTitle(textChapter.title);
+  if (!wanted) return null;
+  const same = chapters.filter((chapter) => chapterTitle(chapter.title) === wanted);
+  if (same.length === 0) return null;
+  const share = Math.min(0.999, Math.max(0, Number(readProgress2) / 1e4 || 0));
+  const slot = Math.min(same.length - 1, Math.floor(share * same.length));
+  return { chapter: same[slot], share: same.length > 1 ? share * same.length - slot : share };
+}
 async function progressTracks() {
   const rows = await recentProgress();
   return Promise.all(
     rows.map(async (progress2) => {
       const bookId = String(progress2.book_id);
-      const itemId = String(progress2.item_id);
       let book = null;
       let chapter = null;
+      let showId = bookId;
+      let itemId = String(progress2.item_id);
+      let mappedShare = null;
       try {
         const catalogue = await catalogueOf(bookId);
         book = catalogue.book;
         chapter = catalogue.chapters.find((item) => String(item.itemId) === itemId) || null;
+        const audio = chapter ? await audioEditionOf(book, catalogue.chapters) : null;
+        if (audio && audio.book) {
+          const mapped = audioChapterFor(audio.chapters, chapter, progress2.read_progress);
+          if (mapped) {
+            book = audio.book;
+            chapter = mapped.chapter;
+            showId = String(audio.book.bookId);
+            itemId = String(mapped.chapter.itemId);
+            mappedShare = mapped.share;
+          }
+        }
       } catch {
       }
       const duration = chapter ? estimateDuration(chapter) : 0;
-      const startAt = readProgressToPosition(progress2.read_progress, duration);
+      const startAt = mappedShare === null ? readProgressToPosition(progress2.read_progress, duration) : Math.round(mappedShare * duration);
       return {
-        id: episodeId(bookId, itemId),
+        id: episodeId(showId, itemId),
         name: chapter && chapter.title || book && book.title || "\u7EE7\u7EED\u6536\u542C",
-        showId: bookId,
+        showId,
         description: heardText(startAt),
         duration,
         artists: book && book.author ? [{ name: book.author }] : [],
@@ -10454,14 +10515,18 @@ async function progressTracks() {
         },
         // 官方位置是章内万分比，按估算的章长换回秒。
         startAt,
-        at: Number(progress2.read_timestamp) * 1e3 || 0
+        at: Number(progress2.read_timestamp) * 1e3 || 0,
+        // 文字版映射到音频版时记下原书号，合并本地旧记录时用它去重。
+        editionOf: showId === bookId ? "" : bookId
       };
     })
   );
 }
 function mergeTracks(local, remote) {
+  const superseded = new Set(remote.map((track) => String(track.editionOf || "")).filter(Boolean));
   const byBook = /* @__PURE__ */ new Map();
   for (const track of local.concat(remote)) {
+    if (!track.editionOf && superseded.has(String(track.showId))) continue;
     const old = byBook.get(String(track.showId));
     if (!old || Number(track.at) > Number(old.at)) byBook.set(String(track.showId), track);
   }
