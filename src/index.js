@@ -87,13 +87,14 @@ function toShow(book) {
 
 // 书架条目来自 multidetail，字段是 snake_case；进度是读进度接口的章序号。
 function shelfShow(book) {
-  const index = book.progress ? Number(book.progress.index) : NaN;
+  const id = String(book.book_id);
+  // 书架也可能先于详情页被打开，顺手记下书名和封面供续播卡片使用。
+  showMetas.set(id, { name: book.book_name || '', imageUrl: book.thumb_url || book.thumb_url_hd || '' });
   return {
-    id: String(book.book_id),
+    id,
     name: book.book_name || '未知书名',
     imageUrl: book.thumb_url || book.thumb_url_hd || '',
-    description:
-      Number.isFinite(index) && index >= 0 ? `听到第 ${index + 1} 章` : book.abstract || '',
+    description: shelfProgressText(book) || book.abstract || '',
     publisher: book.author || '',
     episodeCount: Number(book.serial_count) || 0,
   };
@@ -128,6 +129,95 @@ function toEpisode(bookId, chapter, show) {
     artists: show.publisher ? [{ name: show.publisher }] : [],
     album: { name: show.name, imageUrl: show.imageUrl },
   };
+}
+
+// ── 本地进度 ────────────────────────────────────────────────────────────
+
+// 每本书记一条：最后听的章、章序、章内位置和更新时间。番茄只收章级进度，
+// 秒级位置只能本地记；首页「继续收听」和书架文案都读这一份。
+const PROGRESS_KEY = 'fanqie.progress';
+const PROGRESS_LIMIT = 20;
+const showMetas = new Map(); // bookId -> { name, imageUrl }，续播卡片要显示书名和封面
+
+function readProgress() {
+  const data = host.storage.get(PROGRESS_KEY);
+  const books = data && typeof data.books === 'object' ? data.books : {};
+  const order = Array.isArray(data && data.order)
+    ? data.order.map(String).filter((id) => books[id])
+    : [];
+  return { books, order };
+}
+
+function writeProgress(books, order) {
+  host.storage.set(PROGRESS_KEY, { books, order: order.slice(0, PROGRESS_LIMIT) });
+}
+
+// saveProgress 把一本书听到哪里写进本地；目录在手时顺便补章名，
+// 自然播完则把续播点挪到下一章开头。
+async function saveProgress({ bookId, itemId, position, duration, finished }) {
+  const progress = readProgress();
+  const old = progress.books[bookId] || {};
+  let chapters = null;
+  if (catalogues.has(bookId)) {
+    try {
+      chapters = await catalogues.get(bookId);
+    } catch {
+      /* 目录取不到就沿用旧记录，不影响本地记位置 */
+    }
+  }
+  const at = chapters ? chapters.findIndex((c) => String(c.itemId) === String(itemId)) : -1;
+  const current = at >= 0 ? chapters[at] : null;
+  const next = at >= 0 ? chapters[at + 1] : null;
+  const advance = Boolean(finished && next);
+  const meta = showMetas.get(bookId) || {};
+  const entry = {
+    itemId: advance ? String(next.itemId) : String(itemId),
+    index: advance ? at + 1 : at >= 0 ? at : Number(old.index),
+    title: advance ? next.title : current ? current.title : old.title || '',
+    bookName: old.bookName || meta.name || '',
+    cover: old.cover || meta.imageUrl || '',
+    position: advance ? 0 : Math.max(0, Math.round(Number(position) || 0)),
+    duration: Math.max(0, Math.round(Number(duration) || old.duration || 0)),
+    at: Date.now(),
+  };
+  progress.books[bookId] = entry;
+  writeProgress(progress.books, [bookId, ...progress.order.filter((id) => id !== bookId)]);
+  return entry;
+}
+
+// 首页「继续收听」：按最近播放排序，每条带 startAt，宿主从上次的秒数起播。
+function continueTracks() {
+  const { books, order } = readProgress();
+  return order
+    .map((bookId) => {
+      const entry = books[bookId];
+      if (!entry || !entry.itemId) return null;
+      return {
+        id: episodeId(bookId, entry.itemId),
+        name: entry.title || '继续收听',
+        showId: String(bookId),
+        description: '',
+        duration: Number(entry.duration) || 0,
+        artists: entry.bookName ? [{ name: entry.bookName }] : [],
+        album: { name: entry.bookName || '', imageUrl: entry.cover || '' },
+        startAt: Number(entry.position) || 0,
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+// 书架文案：本地进度更新时优先用它，能显示比番茄更细的秒数。
+function shelfProgressText(book) {
+  const local = readProgress().books[String(book.book_id)];
+  const serverAt = Number(book.progress && book.progress.read_timestamp) * 1000 || 0;
+  if (local && Number(local.index) >= 0 && Number(local.at) >= serverAt) {
+    const seconds = Math.floor((Number(local.position) || 0) / 1000);
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    return `听到第 ${Number(local.index) + 1} 章${seconds > 0 ? ` · ${clock}` : ''}`;
+  }
+  const index = book.progress ? Number(book.progress.index) : NaN;
+  return Number.isFinite(index) && index >= 0 ? `听到第 ${index + 1} 章` : '';
 }
 
 // ── 发现 ────────────────────────────────────────────────────────────────
@@ -175,10 +265,14 @@ export async function browse({ page }) {
     }
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
+  const sections = [];
+  const keep = continueTracks();
+  if (keep.length > 0) sections.push({ title: '继续收听', tracks: keep });
+  sections.push({ title: '推荐', shows: result.books.map(toShow) });
   return {
     title: '番茄小说',
     description: '搜索书名后进入详情，选一章即可播放',
-    sections: [{ title: '推荐', shows: result.books.map(toShow) }],
+    sections,
   };
 }
 
@@ -202,6 +296,7 @@ export async function show({ id, offset }) {
     episodeCount: result.chapters.length,
     subscribed: onShelf.has(bookId),
   };
+  showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
   return {
     show: meta,
@@ -383,10 +478,31 @@ function chaptersOf(bookId) {
   return catalogues.get(bookId);
 }
 
-// stopped 在每次播放结束时由宿主调用；番茄只收章级进度。
-export async function stopped({ id, heard }) {
-  if (!signedIn() || !(Number(heard) > 0)) return;
+// played 在每次开播时由宿主调用：换章就从头记，续播同一章保留上次秒数。
+export async function played({ id }) {
   const { bookId, itemId } = parseEpisodeId(id);
+  const old = readProgress().books[bookId];
+  const same = old && String(old.itemId) === String(itemId);
+  await saveProgress({
+    bookId,
+    itemId,
+    position: same ? old.position : 0,
+    duration: same ? old.duration : 0,
+    finished: false,
+  });
+}
+
+// stopped 在每次播放结束时由宿主调用：先记本地秒级位置，再向番茄报章级进度。
+export async function stopped({ id, heard, duration, position, finished }) {
+  const { bookId, itemId } = parseEpisodeId(id);
+  const old = readProgress().books[bookId];
+  const heardMs = Math.max(0, Number(heard) || 0);
+  const end = Number(position);
+  // 老宿主没有 position 时，退回到「上次位置 + 本次实听」。
+  const at = Number.isFinite(end) && end >= 0 ? end : (Number(old && old.position) || 0) + heardMs;
+  await saveProgress({ bookId, itemId, position: at, duration, finished: Boolean(finished) });
+
+  if (!signedIn() || !(heardMs > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
     const index = chapters.findIndex((chapter) => String(chapter.itemId) === String(itemId));

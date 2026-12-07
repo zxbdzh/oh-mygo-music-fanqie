@@ -10304,12 +10304,13 @@ function toShow(book) {
   };
 }
 function shelfShow(book) {
-  const index = book.progress ? Number(book.progress.index) : NaN;
+  const id = String(book.book_id);
+  showMetas.set(id, { name: book.book_name || "", imageUrl: book.thumb_url || book.thumb_url_hd || "" });
   return {
-    id: String(book.book_id),
+    id,
     name: book.book_name || "\u672A\u77E5\u4E66\u540D",
     imageUrl: book.thumb_url || book.thumb_url_hd || "",
-    description: Number.isFinite(index) && index >= 0 ? `\u542C\u5230\u7B2C ${index + 1} \u7AE0` : book.abstract || "",
+    description: shelfProgressText(book) || book.abstract || "",
     publisher: book.author || "",
     episodeCount: Number(book.serial_count) || 0
   };
@@ -10337,6 +10338,75 @@ function toEpisode(bookId, chapter, show2) {
     artists: show2.publisher ? [{ name: show2.publisher }] : [],
     album: { name: show2.name, imageUrl: show2.imageUrl }
   };
+}
+var PROGRESS_KEY = "fanqie.progress";
+var PROGRESS_LIMIT = 20;
+var showMetas = /* @__PURE__ */ new Map();
+function readProgress() {
+  const data = host.storage.get(PROGRESS_KEY);
+  const books = data && typeof data.books === "object" ? data.books : {};
+  const order = Array.isArray(data && data.order) ? data.order.map(String).filter((id) => books[id]) : [];
+  return { books, order };
+}
+function writeProgress(books, order) {
+  host.storage.set(PROGRESS_KEY, { books, order: order.slice(0, PROGRESS_LIMIT) });
+}
+async function saveProgress({ bookId, itemId, position, duration, finished }) {
+  const progress = readProgress();
+  const old = progress.books[bookId] || {};
+  let chapters = null;
+  if (catalogues.has(bookId)) {
+    try {
+      chapters = await catalogues.get(bookId);
+    } catch {
+    }
+  }
+  const at = chapters ? chapters.findIndex((c) => String(c.itemId) === String(itemId)) : -1;
+  const current2 = at >= 0 ? chapters[at] : null;
+  const next = at >= 0 ? chapters[at + 1] : null;
+  const advance = Boolean(finished && next);
+  const meta = showMetas.get(bookId) || {};
+  const entry = {
+    itemId: advance ? String(next.itemId) : String(itemId),
+    index: advance ? at + 1 : at >= 0 ? at : Number(old.index),
+    title: advance ? next.title : current2 ? current2.title : old.title || "",
+    bookName: old.bookName || meta.name || "",
+    cover: old.cover || meta.imageUrl || "",
+    position: advance ? 0 : Math.max(0, Math.round(Number(position) || 0)),
+    duration: Math.max(0, Math.round(Number(duration) || old.duration || 0)),
+    at: Date.now()
+  };
+  progress.books[bookId] = entry;
+  writeProgress(progress.books, [bookId, ...progress.order.filter((id) => id !== bookId)]);
+  return entry;
+}
+function continueTracks() {
+  const { books, order } = readProgress();
+  return order.map((bookId) => {
+    const entry = books[bookId];
+    if (!entry || !entry.itemId) return null;
+    return {
+      id: episodeId(bookId, entry.itemId),
+      name: entry.title || "\u7EE7\u7EED\u6536\u542C",
+      showId: String(bookId),
+      description: "",
+      duration: Number(entry.duration) || 0,
+      artists: entry.bookName ? [{ name: entry.bookName }] : [],
+      album: { name: entry.bookName || "", imageUrl: entry.cover || "" },
+      startAt: Number(entry.position) || 0
+    };
+  }).filter(Boolean).slice(0, 6);
+}
+function shelfProgressText(book) {
+  const local = readProgress().books[String(book.book_id)];
+  const serverAt = Number(book.progress && book.progress.read_timestamp) * 1e3 || 0;
+  if (local && Number(local.index) >= 0 && Number(local.at) >= serverAt) {
+    const seconds = Math.floor((Number(local.position) || 0) / 1e3);
+    const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    return `\u542C\u5230\u7B2C ${Number(local.index) + 1} \u7AE0${seconds > 0 ? ` \xB7 ${clock}` : ""}`;
+  }
+  const index = book.progress ? Number(book.progress.index) : NaN;
+  return Number.isFinite(index) && index >= 0 ? `\u542C\u5230\u7B2C ${index + 1} \u7AE0` : "";
 }
 async function search({ query, kind, offset }) {
   if (!query || kind && kind !== "shows") return { shows: [], more: false };
@@ -10376,10 +10446,14 @@ async function browse({ page }) {
     }
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
+  const sections = [];
+  const keep = continueTracks();
+  if (keep.length > 0) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks: keep });
+  sections.push({ title: "\u63A8\u8350", shows: result.books.map(toShow) });
   return {
     title: "\u756A\u8304\u5C0F\u8BF4",
     description: "\u641C\u7D22\u4E66\u540D\u540E\u8FDB\u5165\u8BE6\u60C5\uFF0C\u9009\u4E00\u7AE0\u5373\u53EF\u64AD\u653E",
-    sections: [{ title: "\u63A8\u8350", shows: result.books.map(toShow) }]
+    sections
   };
 }
 async function show({ id, offset }) {
@@ -10400,6 +10474,7 @@ async function show({ id, offset }) {
     episodeCount: result.chapters.length,
     subscribed: onShelf.has(bookId)
   };
+  showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
   return {
     show: meta,
@@ -10544,9 +10619,26 @@ function chaptersOf(bookId) {
   }
   return catalogues.get(bookId);
 }
-async function stopped({ id, heard }) {
-  if (!signedIn() || !(Number(heard) > 0)) return;
+async function played({ id }) {
   const { bookId, itemId } = parseEpisodeId(id);
+  const old = readProgress().books[bookId];
+  const same = old && String(old.itemId) === String(itemId);
+  await saveProgress({
+    bookId,
+    itemId,
+    position: same ? old.position : 0,
+    duration: same ? old.duration : 0,
+    finished: false
+  });
+}
+async function stopped({ id, heard, duration, position, finished }) {
+  const { bookId, itemId } = parseEpisodeId(id);
+  const old = readProgress().books[bookId];
+  const heardMs = Math.max(0, Number(heard) || 0);
+  const end = Number(position);
+  const at = Number.isFinite(end) && end >= 0 ? end : (Number(old && old.position) || 0) + heardMs;
+  await saveProgress({ bookId, itemId, position: at, duration, finished: Boolean(finished) });
+  if (!signedIn() || !(heardMs > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
     const index = chapters.findIndex((chapter) => String(chapter.itemId) === String(itemId));
@@ -10560,6 +10652,7 @@ export {
   browse,
   home,
   lyrics,
+  played,
   search,
   show,
   signIn,

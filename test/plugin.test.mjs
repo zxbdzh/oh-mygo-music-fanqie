@@ -254,6 +254,28 @@ const READ_PROGRESS = {
   data: [{ book_id: '7056', item_id: '8001', index: 4, read_timestamp: 1700000000 }],
 };
 
+const BOOKMALL_BODY = {
+  code: 0,
+  data: {
+    tab_item: [
+      {
+        cell_data: [
+          {
+            book_data: [
+              {
+                book_id: '9001',
+                book_name: '测试有声书',
+                author: '作者甲',
+                thumb_url: 'https://img.example/cover.jpg',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+};
+
 function signedHost(overrides = {}) {
   const host = makeHost(overrides);
   host.storage.set('fanqie.web.cookie', WEB_COOKIE);
@@ -344,6 +366,54 @@ test('stopped does nothing without a cookie', async () => {
   });
   await plugin.stopped({ id: '9001-8002', heard: 5000, duration: 9000, finished: false });
   assert.equal(called, false);
+});
+
+test('stopped remembers the second and home offers to continue', async () => {
+  const host = signedHost();
+  const plugin = await load(
+    host,
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+      update_progress: () => json({ code: 0 }),
+    }),
+  );
+  await plugin.show({ id: '9001', offset: 0 });
+  await plugin.stopped({
+    id: '9001-8001',
+    heard: 30000,
+    duration: 200000,
+    position: 120000,
+    finished: false,
+  });
+  const page = await plugin.browse({ page: 'home' });
+  const keep = page.sections.find((section) => section.title === '继续收听');
+  assert.equal(keep.tracks.length, 1);
+  assert.equal(keep.tracks[0].id, '9001-8001');
+  assert.equal(keep.tracks[0].startAt, 120000);
+  assert.equal(keep.tracks[0].album.name, '测试有声书');
+});
+
+test('a finished chapter moves the listening point to the next one', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+    }),
+  );
+  await plugin.show({ id: '9001', offset: 0 });
+  await plugin.stopped({
+    id: '9001-8001',
+    heard: 200000,
+    duration: 200000,
+    position: 200000,
+    finished: true,
+  });
+  const page = await plugin.browse({ page: 'home' });
+  const track = page.sections.find((section) => section.title === '继续收听').tracks[0];
+  assert.equal(track.id, '9001-8002');
+  assert.equal(track.startAt, 0);
 });
 
 test('show marks a book already on the shelf', async () => {
