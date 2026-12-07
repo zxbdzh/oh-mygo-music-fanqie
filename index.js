@@ -10793,7 +10793,9 @@ async function stopped({ id, heard, duration, position, finished }) {
   const heardMs = Math.max(0, Number(heard) || 0);
   const end = Number(position);
   const at = Number.isFinite(end) && end >= 0 ? end : (Number(old && old.position) || 0) + heardMs;
-  await saveProgress({ bookId, itemId, position: at, duration, finished: Boolean(finished) });
+  const same = old && String(old.itemId) === String(itemId);
+  const keep = same && at === 0 && (Number(old.position) || 0) > 0 && heardMs > 0;
+  await saveProgress({ bookId, itemId, position: keep ? Number(old.position) : at, duration, finished: Boolean(finished) });
   if (!signedIn() || !(heardMs > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);

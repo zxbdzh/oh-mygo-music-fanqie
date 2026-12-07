@@ -542,6 +542,19 @@ test('a book remembers its own voice, over the global default', async () => {
   assert.equal(result.url, 'file:///C:/plugin/data/audio/9001/8001.4.high.lc.m4a');
 });
 
+test('a zero stop report does not erase the saved position', async () => {
+  const host = makeHost();
+  // 宿主起播瞬间可能报 0；同一章已有位置时不能被冲掉。
+  host.storage.set('fanqie.progress', {
+    books: { '9001': { itemId: '8001', position: 42000, duration: 0, at: 1 } },
+    order: ['9001'],
+  });
+  const plugin = await load(host, makeFetch({}));
+  await plugin.stopped({ id: '9001-8001', heard: 3000, duration: 0, position: 0, finished: false });
+  const saved = host.storage.get('fanqie.progress');
+  assert.equal(saved.books['9001'].position, 42000);
+});
+
 test('commentsOf maps book reviews for the show page', async () => {
   const plugin = await load(
     makeHost(),
