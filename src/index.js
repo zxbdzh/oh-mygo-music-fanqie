@@ -203,6 +203,11 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
   const next = at >= 0 ? chapters[at + 1] : null;
   const advance = Boolean(finished && next);
   const meta = showMetas.get(bookId) || {};
+  // 宿主有时拿不到音频总长；目录有字数就按朗读速度估一个，列表不再全是 0:00。
+  const estimated = advance ? estimateDuration(next) : current ? estimateDuration(current) : 0;
+  const durationMs = advance
+    ? estimated || Math.round(Number(duration) || 0)
+    : Math.max(estimated, Math.round(Number(duration) || 0), Math.round(Number(old.duration) || 0));
   const entry = {
     itemId: advance ? String(next.itemId) : String(itemId),
     index: advance ? at + 1 : at >= 0 ? at : Number(old.index),
@@ -210,7 +215,7 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
     bookName: old.bookName || meta.name || (book && book.title) || '',
     cover: old.cover || meta.imageUrl || (book && (book.coverUrl || book.coverUrlHd)) || '',
     position: advance ? 0 : Math.max(0, Math.round(Number(position) || 0)),
-    duration: Math.max(0, Math.round(Number(duration) || old.duration || 0)),
+    duration: durationMs,
     at: Date.now(),
   };
   progress.books[bookId] = entry;

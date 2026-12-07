@@ -494,6 +494,8 @@ test('stopped remembers the second and home offers to continue', async () => {
   assert.equal(keep.tracks[0].id, '9001-8001');
   assert.equal(keep.tracks[0].startAt, 120000);
   assert.equal(keep.tracks[0].album.name, '测试有声书');
+  // 宿主没给总长时按目录字数估算，列表才不是 0:00。
+  assert.equal(keep.tracks[0].duration, 200000);
   assert.equal(keep.tracks[1].id, '7056-8001');
 });
 
