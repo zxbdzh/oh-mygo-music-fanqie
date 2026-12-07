@@ -406,6 +406,34 @@ export async function browse({ page }) {
   };
 }
 
+// 番茄没有「猜你喜欢」的公开接口。这里用同作者作品 + 书城推荐拼一条相关书单，
+// 只做详情页的补充，失败就留空，绝不影响目录本身。
+async function relatedShows(book, bookId) {
+  const author = !book.author
+    ? Promise.resolve(null)
+    : withClient((c) => c.search(String(book.author), {
+        tab: SEARCH_TABS.audio,
+        offset: 0,
+        count: 10,
+      })).catch(() => null);
+  const mall = withClient((c) => c.bookmall({ tabType: 2 })).catch(() => null);
+  const [byAuthor, recommended] = await Promise.all([author, mall]);
+  const seen = new Set([String(bookId)]);
+  const out = [];
+  const add = (list) => {
+    for (const raw of list || []) {
+      const show = toShow(raw);
+      if (!show.id || seen.has(show.id)) continue;
+      seen.add(show.id);
+      out.push(show);
+    }
+  };
+  // 同作者排在前面，再拿推荐补足。
+  add(byAuthor && byAuthor.books);
+  add(recommended && recommended.books);
+  return out.slice(0, 12);
+}
+
 export async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
@@ -428,9 +456,12 @@ export async function show({ id, offset }) {
   };
   showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
+  // 相关推荐只在首屏取一次，翻目录不再重复请求。
+  const related = start === 0 ? await relatedShows(book, bookId) : [];
   return {
     show: meta,
     episodes: slice.map((ch) => toEpisode(bookId, ch, meta)),
+    related,
     more: start + PAGE_SIZE < result.chapters.length,
   };
 }
@@ -465,7 +496,12 @@ export async function commentsOf({ kind, id, offset }) {
 
 // ── 播放 ────────────────────────────────────────────────────────────────
 
-function toneSetting() {
+// 音色优先用这本书自己的选择（宿主播放页抽屉写入 tone:<bookId>），再退回
+// 全局默认。书级值存 "auto" 表示明确跟随默认，避免被全局值盖掉。
+function toneSetting(bookId) {
+  const perBook = String(host.setting(bookId ? `tone:${bookId}` : '') || '').trim();
+  if (perBook === 'auto') return '0';
+  if (perBook) return perBook;
   const value = String(host.setting('tone') || '').trim();
   return value && value !== 'auto' ? value : '0';
 }
@@ -557,7 +593,7 @@ async function runDecryptor(info, out) {
 
 export async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
-  const tone = toneSetting();
+  const tone = toneSetting(bookId);
   // 音质进缓存键：宿主切换音质后不能复用上一档的落盘文件。
   const q = quality === 'standard' || quality === 'lossless' ? quality : 'high';
   const out = cachePath(bookId, itemId, `${tone}.${q}`);

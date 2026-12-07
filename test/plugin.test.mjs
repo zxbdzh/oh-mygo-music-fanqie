@@ -491,6 +491,57 @@ test('show description carries score, size and update state', async () => {
   assert.match(desc, /最新：第 120 章 大结局/);
 });
 
+test('show offers related books without repeating itself', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      '/bookmall/tab/v': () => json(BOOKMALL_BODY),
+      '/search/tab/v': () =>
+        json({
+          code: 0,
+          data: {
+            search_tabs: [
+              {
+                tab_type: 2,
+                data: [
+                  {
+                    book_data: [
+                      { book_id: '9201', book_name: '同作者新书', author: '作者甲', thumb_url: 'https://img.example/b.jpg' },
+                      { book_id: '9001', book_name: '测试有声书', author: '作者甲', thumb_url: 'https://img.example/cover.jpg' },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        }),
+    }),
+  );
+  const page = await plugin.show({ id: '9001', offset: 0 });
+  // 同作者的书排前面，自己（9001）在搜索和书城里都要被排除掉。
+  assert.deepEqual(page.related.map((show) => show.id), ['9201']);
+  assert.equal(page.related[0].name, '同作者新书');
+});
+
+test('a book remembers its own voice, over the global default', async () => {
+  const host = makeHost({ setting: (key) => (key === 'tone:9001' ? '4' : '0') });
+  host.spawned.length = 0;
+  const plugin = await load(
+    host,
+    makeFetch({ '/audio/playinfo/': () => json(playinfoBody()) }),
+  );
+  const original = host.spawn;
+  host.spawn = (program, args) => {
+    const handle = original(program, args);
+    handle.readLine = async () => JSON.stringify({ ok: true, bytes: 4321 });
+    return handle;
+  };
+  const result = await plugin.stream({ id: '9001-8001' });
+  // 书级音色进缓存键，免得复用全局音色落下的文件。
+  assert.equal(result.url, 'file:///C:/plugin/data/audio/9001/8001.4.high.lc.m4a');
+});
+
 test('commentsOf maps book reviews for the show page', async () => {
   const plugin = await load(
     makeHost(),

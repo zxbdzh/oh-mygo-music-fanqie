@@ -10559,6 +10559,28 @@ async function browse({ page }) {
     sections
   };
 }
+async function relatedShows(book, bookId) {
+  const author = !book.author ? Promise.resolve(null) : withClient((c) => c.search(String(book.author), {
+    tab: SEARCH_TABS.audio,
+    offset: 0,
+    count: 10
+  })).catch(() => null);
+  const mall = withClient((c) => c.bookmall({ tabType: 2 })).catch(() => null);
+  const [byAuthor, recommended] = await Promise.all([author, mall]);
+  const seen = /* @__PURE__ */ new Set([String(bookId)]);
+  const out = [];
+  const add = (list) => {
+    for (const raw of list || []) {
+      const show2 = toShow(raw);
+      if (!show2.id || seen.has(show2.id)) continue;
+      seen.add(show2.id);
+      out.push(show2);
+    }
+  };
+  add(byAuthor && byAuthor.books);
+  add(recommended && recommended.books);
+  return out.slice(0, 12);
+}
 async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
@@ -10579,9 +10601,11 @@ async function show({ id, offset }) {
   };
   showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
+  const related = start === 0 ? await relatedShows(book, bookId) : [];
   return {
     show: meta,
     episodes: slice.map((ch) => toEpisode(bookId, ch, meta)),
+    related,
     more: start + PAGE_SIZE < result.chapters.length
   };
 }
@@ -10609,7 +10633,10 @@ async function commentsOf({ kind, id, offset }) {
     more: Boolean(data.has_more)
   };
 }
-function toneSetting() {
+function toneSetting(bookId) {
+  const perBook = String(host.setting(bookId ? `tone:${bookId}` : "") || "").trim();
+  if (perBook === "auto") return "0";
+  if (perBook) return perBook;
   const value = String(host.setting("tone") || "").trim();
   return value && value !== "auto" ? value : "0";
 }
@@ -10685,7 +10712,7 @@ async function runDecryptor(info, out) {
 }
 async function stream({ id, quality }) {
   const { bookId, itemId } = parseEpisodeId(id);
-  const tone = toneSetting();
+  const tone = toneSetting(bookId);
   const q = quality === "standard" || quality === "lossless" ? quality : "high";
   const out = cachePath(bookId, itemId, `${tone}.${q}`);
   const info = await audioInfo(bookId, itemId, tone, q);
