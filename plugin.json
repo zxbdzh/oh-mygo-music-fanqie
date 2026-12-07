@@ -1,7 +1,7 @@
 {
   "id": "fanqie-novel",
   "name": "番茄小说",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "minAppVersion": "0.1.8",
   "main": "index.js",
   "description": "番茄小说听书音源：书即 Show、章即 episode，音频由本地解密器落盘后播放。",
@@ -46,7 +46,6 @@
   "navigation": [
     { "builtin": "home" },
     { "title": "我的书架", "page": "shelf", "icon": "book" },
-    { "builtin": "liked" },
     { "builtin": "shows" }
   ]
 }

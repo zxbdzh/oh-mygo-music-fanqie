@@ -1,0 +1,192 @@
+/**
+ * 番茄 Web 端（fanqienovel.com）的账号请求。
+ *
+ * 书架、喜欢与阅读进度只走 Web 接口：鉴权是桌面 Cookie + CSRF，
+ * 不需要 App 网关的七个签名头。Cookie 由 host.webSignIn 登录后取得。
+ */
+
+const ORIGIN = 'https://fanqienovel.com';
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36';
+
+// Cookie 存插件自己的 storage，登出时删掉。
+export const COOKIE_KEY = 'fanqie.web.cookie';
+
+// 书架相关接口共用的一组版本参数，实测 Web 端固定传这几个值。
+const SHELF_QUERY = [
+  ['aid', '1967'],
+  ['iid', '0'],
+  ['version_code', '57700'],
+  ['update_version_code', '57700'],
+];
+
+function failure(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+export function signedIn() {
+  return Boolean(host.storage.get(COOKIE_KEY) || '');
+}
+
+function cookieValue(cookie, name) {
+  for (const part of String(cookie || '').split(';')) {
+    const at = part.indexOf('=');
+    if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+  }
+  return '';
+}
+
+/**
+ * webFetch 发一个有登录态的 Web 请求。
+ * body 为空走 GET，否则 POST JSON；接口参数可以放 query（进度上报就是这种）。
+ */
+async function webFetch(path, { query = [], body } = {}) {
+  const cookie = String(host.storage.get(COOKIE_KEY) || '');
+  if (!cookie) throw failure('signIn', '请先登录番茄账号');
+
+  const url = new URL(ORIGIN + path);
+  for (const [key, value] of query) url.searchParams.set(key, String(value));
+
+  const headers = {
+    cookie,
+    'x-secsdk-csrf-token': cookieValue(cookie, 'passport_csrf_token'),
+    origin: ORIGIN,
+    referer: ORIGIN + '/',
+    'user-agent': UA,
+    accept: 'application/json, text/plain, */*',
+  };
+  const hasBody = body !== undefined;
+  if (hasBody) headers['content-type'] = 'application/json';
+
+  const res = await fetch(url, {
+    method: hasBody ? 'POST' : 'GET',
+    headers,
+    body: hasBody ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) throw failure('signIn', '登录已失效，请重新登录番茄账号');
+  if (!res.ok) throw failure('unavailable', `番茄接口返回 ${res.status}`);
+
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw failure('unavailable', '番茄接口没有返回 JSON');
+  }
+  if (data && data.code !== undefined && data.code !== 0) {
+    throw failure('unavailable', data.message || `番茄接口返回 ${data.code}`);
+  }
+  return data && data.data !== undefined ? data.data : data;
+}
+
+// ── 登录 ────────────────────────────────────────────────────────────────
+
+export async function signIn() {
+  // 在番茄自己的页面登录，等到 sessionid 出现就关窗；cookie 随后只存在插件数据里。
+  const { cookie } = await host.webSignIn({
+    url: ORIGIN + '/',
+    cookiesOf: ORIGIN + '/',
+    until: ['sessionid'],
+    userAgent: UA,
+  });
+  host.storage.set(COOKIE_KEY, cookie);
+  return account();
+}
+
+export async function signOut() {
+  host.storage.remove(COOKIE_KEY);
+}
+
+export async function account() {
+  if (!signedIn()) return null;
+  try {
+    const user = await webFetch('/api/user/info/v2');
+    return {
+      id: String(user.id || user.user_id || 'fanqie'),
+      name: user.name || user.user_name || '番茄账号',
+      imageUrl: user.avatar || user.avatar_url || '',
+      page: 'shelf',
+    };
+  } catch {
+    // 用户信息接口偶尔抽风时，登录本身仍然有效，别把账号变成未登录。
+    return { id: 'fanqie', name: '番茄账号', imageUrl: '', page: 'shelf' };
+  }
+}
+
+// ── 书架 ────────────────────────────────────────────────────────────────
+
+// read progress 是另一套编号，失败时书架照样能显示，只是没有「听到第几章」。
+async function progressByBook() {
+  const map = new Map();
+  try {
+    const list = await webFetch('/api/reader/book/progress');
+    for (const item of Array.isArray(list) ? list : []) {
+      if (item && item.book_id) map.set(String(item.book_id), item);
+    }
+  } catch {
+    /* 没有进度就只显示书 */
+  }
+  return map;
+}
+
+/**
+ * shelfBooks 取书架列表，再用 multidetail 批量补书名和封面。
+ * 书架 info 本身只有 id，19 本书也只多一跳，不必逐本查详情。
+ */
+export async function shelfBooks() {
+  const shelf = await webFetch('/reading/bookapi/bookshelf/info/v:version/', { query: SHELF_QUERY });
+  const items = Array.isArray(shelf && shelf.book_shelf_info) ? shelf.book_shelf_info : [];
+  if (items.length === 0) return [];
+
+  const progress = await progressByBook();
+  const books = [];
+  for (let i = 0; i < items.length; i += 20) {
+    const batch = items.slice(i, i + 20).map((item) => ({
+      book_id: String(item.book_id),
+      item_id: String((progress.get(String(item.book_id)) || {}).item_id || '0'),
+    }));
+    const detail = await webFetch('/api/bookshelf/multidetail', { body: { books: batch } });
+    const list = Array.isArray(detail && detail.detail_list) ? detail.detail_list : [];
+    for (const book of list) {
+      books.push({ ...book, progress: progress.get(String(book.book_id)) || null });
+    }
+  }
+  return books;
+}
+
+export async function addToShelf(bookId) {
+  await webFetch('/reading/bookapi/bookshelf/add/v:version/', {
+    query: SHELF_QUERY,
+    body: {
+      identify_data: [
+        { book_id: String(bookId), book_type: 0, asterisked: false, modify_time: Date.now() },
+      ],
+      add_book_source: 0,
+    },
+  });
+}
+
+export async function removeFromShelf(bookId) {
+  await webFetch('/reading/bookapi/bookshelf/delete/v:version/', {
+    body: {
+      identify_data: [{ book_id: String(bookId), book_type: 0, remove_type: 1, modify_time: Date.now() }],
+    },
+  });
+}
+
+// ── 进度 ────────────────────────────────────────────────────────────────
+
+// 番茄只认章级进度：index 是章节序号，read_timestamp 是秒。
+export async function reportProgress(bookId, itemId, index) {
+  await webFetch('/api/reader/book/update_progress', {
+    query: [
+      ['book_id', String(bookId)],
+      ['item_id', String(itemId)],
+      ['read_progress', String(index)],
+      ['index', String(index)],
+      ['read_timestamp', String(Math.floor(Date.now() / 1000))],
+      ['genre_type', '1'],
+    ],
+  });
+}

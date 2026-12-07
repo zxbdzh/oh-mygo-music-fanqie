@@ -7,6 +7,18 @@
  * 这里的代码由 build.mjs 打包成根目录 index.js，宿主只加载那一个文件。
  */
 import { FanqieClient, SEARCH_TABS } from './vendor/openfanqie/index.js';
+import {
+  signedIn,
+  signIn,
+  signOut,
+  account,
+  shelfBooks,
+  addToShelf,
+  removeFromShelf,
+  reportProgress,
+} from './web.js';
+
+export { signIn, signOut, account };
 
 const PROFILE_KEY = 'fanqie.device';
 const PLAYINFO_PATH = '/reading/reader/audio/playinfo/';
@@ -72,6 +84,20 @@ function toShow(book) {
   };
 }
 
+// 书架条目来自 multidetail，字段是 snake_case；进度是读进度接口的章序号。
+function shelfShow(book) {
+  const index = book.progress ? Number(book.progress.index) : NaN;
+  return {
+    id: String(book.book_id),
+    name: book.book_name || '未知书名',
+    imageUrl: book.thumb_url || book.thumb_url_hd || '',
+    description:
+      Number.isFinite(index) && index >= 0 ? `听到第 ${index + 1} 章` : book.abstract || '',
+    publisher: book.author || '',
+    episodeCount: Number(book.serial_count) || 0,
+  };
+}
+
 // 章的 id 需要同时带上书 id：stream/lyrics 只收到一个 id。
 function episodeId(bookId, itemId) {
   return `${bookId}-${itemId}`;
@@ -130,7 +156,22 @@ export async function home() {
 
 export async function browse({ page }) {
   if (page === 'shelf') {
-    return { title: '我的书架', sections: [{ empty: '书架需要先在设置里登录番茄账号（v0.1 暂未接入）' }] };
+    if (!signedIn()) {
+      return {
+        title: '我的书架',
+        sections: [{ empty: '登录番茄账号后，这里显示番茄书架' }],
+      };
+    }
+    try {
+      const books = await shelfBooks();
+      return {
+        title: '我的书架',
+        sections: books.length ? [{ shows: books.map(shelfShow) }] : [{ empty: '书架还是空的，先搜索一本书加进来' }],
+      };
+    } catch (err) {
+      // 书架读失败时把原因留在页面上，不把导航整页打空。
+      return { title: '我的书架', sections: [{ empty: err.message || '读取书架失败' }] };
+    }
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
   return {
@@ -141,13 +182,20 @@ export async function browse({ page }) {
 }
 
 export async function shows() {
-  return [];
+  if (!signedIn()) return [];
+  try {
+    return (await shelfBooks()).map(shelfShow);
+  } catch {
+    return [];
+  }
 }
 
 export async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
   const result = await withClient((c) => c.catalog(bookId));
+  // 播放结束要按章序号回传进度，目录先留在内存里，避免再请求一次。
+  catalogues.set(bookId, Promise.resolve(result.chapters));
   const book = result.book || { bookId, title: '' };
   const meta = {
     id: bookId,
@@ -306,14 +354,87 @@ export async function lyrics({ id }) {
 
 // ── 喜欢与订阅 ──────────────────────────────────────────────────────────
 
-export async function liked() {
-  return { tracks: [], more: false };
+// 「喜欢」就是书级加书架：不导出 like/likeEpisode，播放页不显示心形；
+// 书详情页的订阅按钮写入同一份书架。
+export async function subscribeShow({ id, on }) {
+  if (on) await addToShelf(id);
+  else await removeFromShelf(id);
 }
 
-export async function like() {
-  throw failure('unsupported', '喜欢需要登录番茄账号，v0.1 暂未接入');
+// ── 进度回传 ────────────────────────────────────────────────────────────
+
+// 目录缓存：bookId -> Promise<章节数组>，show() 与播放结束共用。
+const catalogues = new Map();
+
+function chaptersOf(bookId) {
+  if (!catalogues.has(bookId)) {
+    const pending = withClient((c) => c.catalog(bookId))
+      .then((result) => result.chapters)
+      .catch((err) => {
+        // 失败的缓存要删掉，否则这本书之后永远报同一个错。
+        catalogues.delete(bookId);
+        throw err;
+      });
+    catalogues.set(bookId, pending);
+  }
+  return catalogues.get(bookId);
 }
 
-export async function subscribeShow() {
-  throw failure('unsupported', '订阅需要登录番茄账号，v0.1 暂未接入');
+// stopped 在每次播放结束时由宿主调用；番茄只收章级进度。
+export async function stopped({ id, heard }) {
+  if (!signedIn() || !(Number(heard) > 0)) return;
+  const { bookId, itemId } = parseEpisodeId(id);
+  try {
+    const chapters = await chaptersOf(bookId);
+    const index = chapters.findIndex((chapter) => String(chapter.itemId) === String(itemId));
+    if (index < 0) return;
+    await reportProgress(bookId, itemId, index);
+  } catch {
+    /* 回传失败不影响本地播放 */
+  }
+}
+
+// ── 歌单：把番茄书架映射成一个由源维护的歌单 ───────────────────────────
+
+const SHELF_PLAYLIST = { id: 'fanqie-shelf', name: '番茄书架', mine: true, fixed: true };
+
+function shelfPlaylistRow(book, itemId, index) {
+  return {
+    id: `${book.book_id}-${itemId}`,
+    name: book.book_name || '未知书名',
+    showId: String(book.book_id),
+    description:
+      Number.isFinite(index) && index >= 0 ? `听到第 ${index + 1} 章` : '从第一章开始',
+    duration: 0,
+    artists: [],
+    album: { name: '番茄书架' },
+  };
+}
+
+export async function playlists() {
+  if (!signedIn()) return [];
+  return [{ ...SHELF_PLAYLIST }];
+}
+
+export async function playlist({ id }) {
+  if (id !== SHELF_PLAYLIST.id) throw failure('unavailable', '没有这个歌单');
+  const books = await shelfBooks();
+  const rows = [];
+  // 没有进度的书要取目录拿第一章；限并发 4，别把书架一次打满。
+  for (let i = 0; i < books.length; i += 4) {
+    const batch = books.slice(i, i + 4);
+    const tracks = await Promise.all(
+      batch.map(async (book) => {
+        const index = book.progress ? Number(book.progress.index) : NaN;
+        let itemId = book.progress ? String(book.progress.item_id || '') : '';
+        if (!itemId || itemId === '0') {
+          const chapters = await chaptersOf(String(book.book_id)).catch(() => []);
+          itemId = chapters.length ? String(chapters[0].itemId) : '';
+        }
+        return itemId ? shelfPlaylistRow(book, itemId, index) : null;
+      }),
+    );
+    rows.push(...tracks.filter(Boolean));
+  }
+  return { ...SHELF_PLAYLIST, tracks: rows };
 }

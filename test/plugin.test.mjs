@@ -226,3 +226,141 @@ test('a throttled empty body retries with a fresh device', async () => {
   assert.equal(result.shows.length, 1);
   assert.equal(calls, 2);
 });
+
+// ── v0.2：登录、书架与进度 ────────────────────────────────────────────
+
+const WEB_COOKIE = 'sessionid=abc123; passport_csrf_token=csrf456';
+const USER_INFO = { code: 0, data: { id: 42, name: '番茄用户', avatar: 'https://img.example/avatar.jpg' } };
+const SHELF_INFO = {
+  code: 0,
+  data: { book_shelf_info: [{ book_id: '7056', group_id: '', add_shelf_time: 1 }] },
+};
+const SHELF_DETAIL = {
+  code: 0,
+  data: {
+    detail_list: [
+      {
+        book_id: '7056',
+        book_name: '听书版遮天',
+        thumb_url: 'https://img.example/shelf.jpg',
+        abstract: '书架简介',
+        serial_count: 1104,
+      },
+    ],
+  },
+};
+const READ_PROGRESS = {
+  code: 0,
+  data: [{ book_id: '7056', item_id: '8001', index: 4, read_timestamp: 1700000000 }],
+};
+
+function signedHost(overrides = {}) {
+  const host = makeHost(overrides);
+  host.storage.set('fanqie.web.cookie', WEB_COOKIE);
+  return host;
+}
+
+test('signIn keeps the web cookie and answers the account', async () => {
+  const host = makeHost({ webSignIn: async () => ({ cookie: WEB_COOKIE }) });
+  const plugin = await load(host, makeFetch({ '/api/user/info/v2': () => json(USER_INFO) }));
+  const account = await plugin.signIn();
+  assert.equal(account.name, '番茄用户');
+  assert.equal(account.id, '42');
+  assert.equal(host.storage.get('fanqie.web.cookie'), WEB_COOKIE);
+});
+
+test('account stays null without a cookie', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  assert.equal(await plugin.account(), null);
+});
+
+test('shelf browse maps bookshelf details into shows with progress', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/reader/book/progress': () => json(READ_PROGRESS),
+    }),
+  );
+  const page = await plugin.browse({ page: 'shelf' });
+  const show = page.sections[0].shows[0];
+  assert.equal(show.id, '7056');
+  assert.equal(show.name, '听书版遮天');
+  assert.match(show.description, /第 5 章/);
+});
+
+test('shelf browse asks to sign in without a cookie', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  const page = await plugin.browse({ page: 'shelf' });
+  assert.match(page.sections[0].empty, /登录/);
+});
+
+test('subscribeShow writes the book to the shelf', async () => {
+  const calls = [];
+  const plugin = await load(signedHost(), async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return json({ code: 0, data: {} });
+  });
+  await plugin.subscribeShow({ id: '7056', on: true });
+  assert.match(calls[0].url, /bookshelf\/add/);
+  assert.equal(calls[0].init.headers.cookie, WEB_COOKIE);
+  assert.equal(calls[0].init.headers['x-secsdk-csrf-token'], 'csrf456');
+  assert.equal(JSON.parse(calls[0].init.body).identify_data[0].book_id, '7056');
+
+  await plugin.subscribeShow({ id: '7056', on: false });
+  assert.match(calls[1].url, /bookshelf\/delete/);
+  assert.equal(JSON.parse(calls[1].init.body).identify_data[0].remove_type, 1);
+});
+
+test('stopped reports the chapter index once signed in', async () => {
+  let reported = '';
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+      update_progress: (url) => {
+        reported = String(url);
+        return json({ code: 0 });
+      },
+    }),
+  );
+  await plugin.stopped({ id: '9001-8002', heard: 5000, duration: 9000, finished: false });
+  assert.match(reported, /book_id=9001/);
+  assert.match(reported, /item_id=8002/);
+  assert.match(reported, /index=1/);
+  assert.match(reported, /read_timestamp=\d+/);
+});
+
+test('stopped does nothing without a cookie', async () => {
+  let called = false;
+  const plugin = await load(makeHost(), async (url) => {
+    called = true;
+    return json(CATALOG_BODY);
+  });
+  await plugin.stopped({ id: '9001-8002', heard: 5000, duration: 9000, finished: false });
+  assert.equal(called, false);
+});
+
+test('playlists maps the shelf into a fixed playlist', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/reader/book/progress': () => json(READ_PROGRESS),
+    }),
+  );
+  const lists = await plugin.playlists();
+  assert.equal(lists[0].id, 'fanqie-shelf');
+  assert.equal(lists[0].fixed, true);
+
+  const list = await plugin.playlist({ id: 'fanqie-shelf' });
+  assert.equal(list.tracks[0].id, '7056-8001');
+  assert.match(list.tracks[0].description, /第 5 章/);
+});
+
+test('playlists is empty without a cookie', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  assert.deepEqual(await plugin.playlists(), []);
+});

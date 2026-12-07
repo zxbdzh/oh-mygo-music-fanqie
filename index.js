@@ -10098,13 +10098,160 @@ ensureKey_fn = async function(version) {
 };
 _keyTried = new WeakMap();
 
+// src/web.js
+init_buffer_global();
+var ORIGIN = "https://fanqienovel.com";
+var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36";
+var COOKIE_KEY = "fanqie.web.cookie";
+var SHELF_QUERY = [
+  ["aid", "1967"],
+  ["iid", "0"],
+  ["version_code", "57700"],
+  ["update_version_code", "57700"]
+];
+function failure(code, message) {
+  const err2 = new Error(message);
+  err2.code = code;
+  return err2;
+}
+function signedIn() {
+  return Boolean(host.storage.get(COOKIE_KEY) || "");
+}
+function cookieValue(cookie, name) {
+  for (const part of String(cookie || "").split(";")) {
+    const at = part.indexOf("=");
+    if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+  }
+  return "";
+}
+async function webFetch(path, { query = [], body } = {}) {
+  const cookie = String(host.storage.get(COOKIE_KEY) || "");
+  if (!cookie) throw failure("signIn", "\u8BF7\u5148\u767B\u5F55\u756A\u8304\u8D26\u53F7");
+  const url = new URL(ORIGIN + path);
+  for (const [key, value] of query) url.searchParams.set(key, String(value));
+  const headers = {
+    cookie,
+    "x-secsdk-csrf-token": cookieValue(cookie, "passport_csrf_token"),
+    origin: ORIGIN,
+    referer: ORIGIN + "/",
+    "user-agent": UA,
+    accept: "application/json, text/plain, */*"
+  };
+  const hasBody = body !== void 0;
+  if (hasBody) headers["content-type"] = "application/json";
+  const res = await fetch(url, {
+    method: hasBody ? "POST" : "GET",
+    headers,
+    body: hasBody ? JSON.stringify(body) : void 0
+  });
+  if (res.status === 401) throw failure("signIn", "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u756A\u8304\u8D26\u53F7");
+  if (!res.ok) throw failure("unavailable", `\u756A\u8304\u63A5\u53E3\u8FD4\u56DE ${res.status}`);
+  let data;
+  try {
+    data = await res.json();
+  } catch {
+    throw failure("unavailable", "\u756A\u8304\u63A5\u53E3\u6CA1\u6709\u8FD4\u56DE JSON");
+  }
+  if (data && data.code !== void 0 && data.code !== 0) {
+    throw failure("unavailable", data.message || `\u756A\u8304\u63A5\u53E3\u8FD4\u56DE ${data.code}`);
+  }
+  return data && data.data !== void 0 ? data.data : data;
+}
+async function signIn() {
+  const { cookie } = await host.webSignIn({
+    url: ORIGIN + "/",
+    cookiesOf: ORIGIN + "/",
+    until: ["sessionid"],
+    userAgent: UA
+  });
+  host.storage.set(COOKIE_KEY, cookie);
+  return account();
+}
+async function signOut() {
+  host.storage.remove(COOKIE_KEY);
+}
+async function account() {
+  if (!signedIn()) return null;
+  try {
+    const user = await webFetch("/api/user/info/v2");
+    return {
+      id: String(user.id || user.user_id || "fanqie"),
+      name: user.name || user.user_name || "\u756A\u8304\u8D26\u53F7",
+      imageUrl: user.avatar || user.avatar_url || "",
+      page: "shelf"
+    };
+  } catch {
+    return { id: "fanqie", name: "\u756A\u8304\u8D26\u53F7", imageUrl: "", page: "shelf" };
+  }
+}
+async function progressByBook() {
+  const map = /* @__PURE__ */ new Map();
+  try {
+    const list = await webFetch("/api/reader/book/progress");
+    for (const item of Array.isArray(list) ? list : []) {
+      if (item && item.book_id) map.set(String(item.book_id), item);
+    }
+  } catch {
+  }
+  return map;
+}
+async function shelfBooks() {
+  const shelf = await webFetch("/reading/bookapi/bookshelf/info/v:version/", { query: SHELF_QUERY });
+  const items = Array.isArray(shelf && shelf.book_shelf_info) ? shelf.book_shelf_info : [];
+  if (items.length === 0) return [];
+  const progress = await progressByBook();
+  const books = [];
+  for (let i = 0; i < items.length; i += 20) {
+    const batch = items.slice(i, i + 20).map((item) => ({
+      book_id: String(item.book_id),
+      item_id: String((progress.get(String(item.book_id)) || {}).item_id || "0")
+    }));
+    const detail = await webFetch("/api/bookshelf/multidetail", { body: { books: batch } });
+    const list = Array.isArray(detail && detail.detail_list) ? detail.detail_list : [];
+    for (const book of list) {
+      books.push({ ...book, progress: progress.get(String(book.book_id)) || null });
+    }
+  }
+  return books;
+}
+async function addToShelf(bookId) {
+  await webFetch("/reading/bookapi/bookshelf/add/v:version/", {
+    query: SHELF_QUERY,
+    body: {
+      identify_data: [
+        { book_id: String(bookId), book_type: 0, asterisked: false, modify_time: Date.now() }
+      ],
+      add_book_source: 0
+    }
+  });
+}
+async function removeFromShelf(bookId) {
+  await webFetch("/reading/bookapi/bookshelf/delete/v:version/", {
+    body: {
+      identify_data: [{ book_id: String(bookId), book_type: 0, remove_type: 1, modify_time: Date.now() }]
+    }
+  });
+}
+async function reportProgress(bookId, itemId, index) {
+  await webFetch("/api/reader/book/update_progress", {
+    query: [
+      ["book_id", String(bookId)],
+      ["item_id", String(itemId)],
+      ["read_progress", String(index)],
+      ["index", String(index)],
+      ["read_timestamp", String(Math.floor(Date.now() / 1e3))],
+      ["genre_type", "1"]
+    ]
+  });
+}
+
 // src/index.js
 var PROFILE_KEY = "fanqie.device";
 var PLAYINFO_PATH = "/reading/reader/audio/playinfo/";
 var SPEECH_HOST = "https://api-sinfonlinea.fanqiesdk.com";
 var SPEECH_PATH = "/api/novel/audio/speech/text/v1/";
 var PAGE_SIZE = 100;
-function failure(code, message) {
+function failure2(code, message) {
   const err2 = new Error(message);
   err2.code = code;
   return err2;
@@ -10146,13 +10293,24 @@ function toShow(book) {
     episodeCount: book.contentChapterNumber || book.serialCount || 0
   };
 }
+function shelfShow(book) {
+  const index = book.progress ? Number(book.progress.index) : NaN;
+  return {
+    id: String(book.book_id),
+    name: book.book_name || "\u672A\u77E5\u4E66\u540D",
+    imageUrl: book.thumb_url || book.thumb_url_hd || "",
+    description: Number.isFinite(index) && index >= 0 ? `\u542C\u5230\u7B2C ${index + 1} \u7AE0` : book.abstract || "",
+    publisher: book.author || "",
+    episodeCount: Number(book.serial_count) || 0
+  };
+}
 function episodeId(bookId, itemId) {
   return `${bookId}-${itemId}`;
 }
 function parseEpisodeId(id) {
   const text2 = String(id || "");
   const at = text2.indexOf("-");
-  if (at <= 0) throw failure("unavailable", "\u65E0\u6CD5\u8BC6\u522B\u7684\u7AE0\u8282 id\uFF1A" + text2);
+  if (at <= 0) throw failure2("unavailable", "\u65E0\u6CD5\u8BC6\u522B\u7684\u7AE0\u8282 id\uFF1A" + text2);
   return { bookId: text2.slice(0, at), itemId: text2.slice(at + 1) };
 }
 function estimateDuration(chapter) {
@@ -10191,7 +10349,21 @@ async function home() {
 }
 async function browse({ page }) {
   if (page === "shelf") {
-    return { title: "\u6211\u7684\u4E66\u67B6", sections: [{ empty: "\u4E66\u67B6\u9700\u8981\u5148\u5728\u8BBE\u7F6E\u91CC\u767B\u5F55\u756A\u8304\u8D26\u53F7\uFF08v0.1 \u6682\u672A\u63A5\u5165\uFF09" }] };
+    if (!signedIn()) {
+      return {
+        title: "\u6211\u7684\u4E66\u67B6",
+        sections: [{ empty: "\u767B\u5F55\u756A\u8304\u8D26\u53F7\u540E\uFF0C\u8FD9\u91CC\u663E\u793A\u756A\u8304\u4E66\u67B6" }]
+      };
+    }
+    try {
+      const books = await shelfBooks();
+      return {
+        title: "\u6211\u7684\u4E66\u67B6",
+        sections: books.length ? [{ shows: books.map(shelfShow) }] : [{ empty: "\u4E66\u67B6\u8FD8\u662F\u7A7A\u7684\uFF0C\u5148\u641C\u7D22\u4E00\u672C\u4E66\u52A0\u8FDB\u6765" }]
+      };
+    } catch (err2) {
+      return { title: "\u6211\u7684\u4E66\u67B6", sections: [{ empty: err2.message || "\u8BFB\u53D6\u4E66\u67B6\u5931\u8D25" }] };
+    }
   }
   const result = await withClient((c) => c.bookmall({ tabType: 0 }));
   return {
@@ -10201,12 +10373,18 @@ async function browse({ page }) {
   };
 }
 async function shows() {
-  return [];
+  if (!signedIn()) return [];
+  try {
+    return (await shelfBooks()).map(shelfShow);
+  } catch {
+    return [];
+  }
 }
 async function show({ id, offset }) {
   const bookId = String(id);
   const start = Math.max(0, Number(offset) || 0);
   const result = await withClient((c) => c.catalog(bookId));
+  catalogues.set(bookId, Promise.resolve(result.chapters));
   const book = result.book || { bookId, title: "" };
   const meta = {
     id: bookId,
@@ -10236,15 +10414,15 @@ function fileURL(path) {
 function pickVariant(data) {
   const rows = Array.isArray(data) ? data : data && data.video_model_datas;
   if (!Array.isArray(rows) || rows.length === 0) {
-    throw failure("unavailable", "\u8FD9\u672C\u4E66\u8FD9\u4E00\u7AE0\u6CA1\u6709\u5B98\u65B9\u6717\u8BFB");
+    throw failure2("unavailable", "\u8FD9\u672C\u4E66\u8FD9\u4E00\u7AE0\u6CA1\u6709\u5B98\u65B9\u6717\u8BFB");
   }
   const row = rows[0];
   const raw = row.video_model;
-  if (!raw) throw failure("unavailable", "\u756A\u8304\u6CA1\u6709\u8FD4\u56DE\u97F3\u9891\u4FE1\u606F");
+  if (!raw) throw failure2("unavailable", "\u756A\u8304\u6CA1\u6709\u8FD4\u56DE\u97F3\u9891\u4FE1\u606F");
   const model = typeof raw === "string" ? JSON.parse(raw) : raw;
   const list = model.video_list;
   const variant = Array.isArray(list) ? list[0] : list && (list.video_1 || Object.values(list)[0]);
-  if (!variant) throw failure("unavailable", "\u756A\u8304\u6CA1\u6709\u8FD4\u56DE\u53EF\u64AD\u653E\u7684\u97F3\u9891\u6863\u4F4D");
+  if (!variant) throw failure2("unavailable", "\u756A\u8304\u6CA1\u6709\u8FD4\u56DE\u53EF\u64AD\u653E\u7684\u97F3\u9891\u6863\u4F4D");
   return {
     url: String(variant.main_url || ""),
     backup_url: String(variant.backup_url_1 || ""),
@@ -10281,15 +10459,15 @@ async function runDecryptor(info, out) {
     proc.closeStdin();
     const line = await proc.readLine();
     if (!line) {
-      throw failure("unavailable", proc.errorOutput() || "\u89E3\u5BC6\u5668\u6CA1\u6709\u8F93\u51FA");
+      throw failure2("unavailable", proc.errorOutput() || "\u89E3\u5BC6\u5668\u6CA1\u6709\u8F93\u51FA");
     }
     let result;
     try {
       result = JSON.parse(line);
     } catch {
-      throw failure("unavailable", "\u89E3\u5BC6\u5668\u8F93\u51FA\u65E0\u6CD5\u89E3\u6790\uFF1A" + line.slice(0, 200));
+      throw failure2("unavailable", "\u89E3\u5BC6\u5668\u8F93\u51FA\u65E0\u6CD5\u89E3\u6790\uFF1A" + line.slice(0, 200));
     }
-    if (!result.ok) throw failure(result.code || "unavailable", result.message || "\u89E3\u5BC6\u5668\u5931\u8D25");
+    if (!result.ok) throw failure2(result.code || "unavailable", result.message || "\u89E3\u5BC6\u5668\u5931\u8D25");
     return result;
   } catch (err2) {
     stop();
@@ -10340,24 +10518,82 @@ async function lyrics({ id }) {
   const body = await res.json();
   return { lrc: toLRC(body && body.data && body.data.speech_text) };
 }
-async function liked() {
-  return { tracks: [], more: false };
+async function subscribeShow({ id, on }) {
+  if (on) await addToShelf(id);
+  else await removeFromShelf(id);
 }
-async function like() {
-  throw failure("unsupported", "\u559C\u6B22\u9700\u8981\u767B\u5F55\u756A\u8304\u8D26\u53F7\uFF0Cv0.1 \u6682\u672A\u63A5\u5165");
+var catalogues = /* @__PURE__ */ new Map();
+function chaptersOf(bookId) {
+  if (!catalogues.has(bookId)) {
+    const pending = withClient((c) => c.catalog(bookId)).then((result) => result.chapters).catch((err2) => {
+      catalogues.delete(bookId);
+      throw err2;
+    });
+    catalogues.set(bookId, pending);
+  }
+  return catalogues.get(bookId);
 }
-async function subscribeShow() {
-  throw failure("unsupported", "\u8BA2\u9605\u9700\u8981\u767B\u5F55\u756A\u8304\u8D26\u53F7\uFF0Cv0.1 \u6682\u672A\u63A5\u5165");
+async function stopped({ id, heard }) {
+  if (!signedIn() || !(Number(heard) > 0)) return;
+  const { bookId, itemId } = parseEpisodeId(id);
+  try {
+    const chapters = await chaptersOf(bookId);
+    const index = chapters.findIndex((chapter) => String(chapter.itemId) === String(itemId));
+    if (index < 0) return;
+    await reportProgress(bookId, itemId, index);
+  } catch {
+  }
+}
+var SHELF_PLAYLIST = { id: "fanqie-shelf", name: "\u756A\u8304\u4E66\u67B6", mine: true, fixed: true };
+function shelfPlaylistRow(book, itemId, index) {
+  return {
+    id: `${book.book_id}-${itemId}`,
+    name: book.book_name || "\u672A\u77E5\u4E66\u540D",
+    showId: String(book.book_id),
+    description: Number.isFinite(index) && index >= 0 ? `\u542C\u5230\u7B2C ${index + 1} \u7AE0` : "\u4ECE\u7B2C\u4E00\u7AE0\u5F00\u59CB",
+    duration: 0,
+    artists: [],
+    album: { name: "\u756A\u8304\u4E66\u67B6" }
+  };
+}
+async function playlists() {
+  if (!signedIn()) return [];
+  return [{ ...SHELF_PLAYLIST }];
+}
+async function playlist({ id }) {
+  if (id !== SHELF_PLAYLIST.id) throw failure2("unavailable", "\u6CA1\u6709\u8FD9\u4E2A\u6B4C\u5355");
+  const books = await shelfBooks();
+  const rows = [];
+  for (let i = 0; i < books.length; i += 4) {
+    const batch = books.slice(i, i + 4);
+    const tracks = await Promise.all(
+      batch.map(async (book) => {
+        const index = book.progress ? Number(book.progress.index) : NaN;
+        let itemId = book.progress ? String(book.progress.item_id || "") : "";
+        if (!itemId || itemId === "0") {
+          const chapters = await chaptersOf(String(book.book_id)).catch(() => []);
+          itemId = chapters.length ? String(chapters[0].itemId) : "";
+        }
+        return itemId ? shelfPlaylistRow(book, itemId, index) : null;
+      })
+    );
+    rows.push(...tracks.filter(Boolean));
+  }
+  return { ...SHELF_PLAYLIST, tracks: rows };
 }
 export {
+  account,
   browse,
   home,
-  like,
-  liked,
   lyrics,
+  playlist,
+  playlists,
   search,
   show,
   shows,
+  signIn,
+  signOut,
+  stopped,
   stream,
   subscribeShow,
   suggest
