@@ -456,6 +456,8 @@ const BOOKMALL_BODY = {
                 book_name: '测试有声书',
                 author: '作者甲',
                 thumb_url: 'https://img.example/cover.jpg',
+                // 电台直接拿首章 id 拼曲目，不再逐本查目录。
+                first_chapter_item_id: '8001',
               },
             ],
           },
@@ -1101,7 +1103,7 @@ test('commentsOf maps book reviews for the show page', async () => {
   const plugin = await load(
     makeHost(),
     makeFetch({
-      '/reading/ugc/novel_comment/book/v1/': () =>
+      '/reading/ugc/novel_comment/book/v1': () =>
         json({
           comment_cnt: 42,
           has_more: true,
@@ -1111,6 +1113,7 @@ test('commentsOf maps book reviews for the show page', async () => {
               text: '很好听',
               create_timestamp: 1700000000,
               digg_count: 7,
+              user_digg: true,
               user_info: { user_name: '读者甲', user_avatar: 'https://img.example/a.jpg' },
             },
           ],
@@ -1126,8 +1129,9 @@ test('commentsOf maps book reviews for the show page', async () => {
       author: page.comments[0].author,
       text: page.comments[0].text,
       likes: page.comments[0].likes,
+      liked: page.comments[0].liked,
     },
-    { id: 'c1', author: '读者甲', text: '很好听', likes: 7 },
+    { id: 'c1', author: '读者甲', text: '很好听', likes: 7, liked: true },
   );
   assert.equal(page.comments[0].time, 1700000000000);
 });
@@ -1185,3 +1189,158 @@ test('a failed rank does not break home', async () => {
 });
 
 
+
+// ── v0.4.4：评论区与漫游电台 ──────────────────────────────────────────
+
+const COMMENT_BODY = {
+  code: 0,
+  data: {
+    comment_cnt: 2,
+    has_more: true,
+    comment: [
+      {
+        comment_id: 'c1',
+        text: '好听',
+        create_timestamp: 1700000000,
+        digg_count: 3,
+        user_digg: true,
+        user_info: { user_name: '读者甲', user_avatar: 'https://img.example/a.jpg' },
+      },
+    ],
+  },
+};
+
+test('comments reads the book comments behind a chapter id', async () => {
+  let asked = '';
+  const plugin = await load(
+    makeHost(),
+    makeFetch({
+      '/reading/ugc/novel_comment/book/v1': (url) => {
+        asked = String(url);
+        return json(COMMENT_BODY);
+      },
+    }),
+  );
+  const page = await plugin.comments({ trackId: '9001-8001', offset: 0 });
+  // 章节 id 前面的书号才是评论归属；匿名也能读，查询参数缺一个就 101003。
+  assert.match(asked, /book_id=9001/);
+  assert.match(asked, /query_type=0/);
+  assert.match(asked, /sort=create_time/);
+  assert.equal(page.total, 2);
+  assert.equal(page.more, true);
+  assert.deepEqual(
+    { id: page.comments[0].id, text: page.comments[0].text, likes: page.comments[0].likes, liked: page.comments[0].liked },
+    { id: 'c1', text: '好听', likes: 3, liked: true },
+  );
+});
+
+test('likeComment digs and undigs with the book id', async () => {
+  const calls = [];
+  const plugin = await load(signedHost(), async (url, init = {}) => {
+    const text = String(url);
+    calls.push({ url: text, init });
+    if (text.includes('/service/2/device_register/')) {
+      return json({ device_id_str: '1001', install_id_str: '2002' });
+    }
+    // 点赞接口成功时可能只回空 body，不能当失败。
+    if (text.includes('novel_comment/digg')) return new Response('', { status: 200 });
+    return json({ code: 0, data: {} });
+  });
+  await plugin.likeComment({ trackId: '9001-8001', commentId: 'c1', on: true });
+  await plugin.likeComment({ trackId: '9001-8001', commentId: 'c1', on: false });
+  const digg = calls.filter((call) => call.url.includes('novel_comment/digg'));
+  assert.equal(digg.length, 2);
+  assert.equal(digg[0].init.method, 'POST');
+  assert.equal(digg[0].init.headers.cookie, WEB_COOKIE);
+  // DiggActionType：1=赞，3=取消；target_type=1 是评论。
+  assert.equal(JSON.parse(digg[0].init.body).digg_type, 1);
+  assert.equal(JSON.parse(digg[1].init.body).digg_type, 3);
+  assert.equal(JSON.parse(digg[0].init.body).target_type, 1);
+  assert.equal(JSON.parse(digg[0].init.body).book_id, '9001');
+});
+
+test('likeComment asks to sign in without a cookie', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  await assert.rejects(
+    () => plugin.likeComment({ trackId: '9001-8001', commentId: 'c1', on: true }),
+    /登录/,
+  );
+});
+
+test('postComment writes a book comment and answers it', async () => {
+  let sent = null;
+  const plugin = await load(signedHost(), async (url, init = {}) => {
+    const text = String(url);
+    if (text.includes('/service/2/device_register/')) {
+      return json({ device_id_str: '1001', install_id_str: '2002' });
+    }
+    if (text.includes('novel_comment/add')) {
+      sent = { url: text, body: JSON.parse(init.body) };
+      return json({ code: 0, data: { comment_id: 'new1' } });
+    }
+    return json({ code: 0, data: {} });
+  });
+  const comment = await plugin.postComment({ trackId: '9001-8001', text: '  写点感想  ' });
+  assert.equal(comment.id, 'new1');
+  assert.equal(comment.text, '写点感想');
+  assert.equal(sent.body.group_id, '9001');
+  assert.equal(sent.body.group_type, 1);
+  assert.equal(sent.body.commit_source, 1);
+  assert.equal(sent.body.data_type, 2);
+  assert.equal(sent.body.business_param.book_id, '9001');
+  assert.equal(sent.body.text, '写点感想');
+});
+
+test('postComment rejects an empty comment before calling up', async () => {
+  const plugin = await load(signedHost(), makeFetch({}));
+  await assert.rejects(() => plugin.postComment({ trackId: '9001-8001', text: '   ' }), /不能为空/);
+});
+
+test('stations lists the bookmall tabs as radios', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  const list = await plugin.stations();
+  assert.deepEqual(
+    list.map((station) => station.id),
+    ['tab:5', 'tab:11', 'tab:12', 'tab:2'],
+  );
+  assert.equal(list[0].name, '听书');
+});
+
+test('stations adds the author of the last listened book when signed in', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/reader/book/progress': () =>
+        json({ code: 0, data: [{ book_id: '9001', item_id: '8001', read_timestamp: 1700000000 }] }),
+      '/directory/all_items/v': () => json(CATALOG_BODY),
+    }),
+  );
+  const list = await plugin.stations();
+  const author = list.find((station) => station.id === 'author:9001');
+  assert.ok(author);
+  assert.match(author.name, /作者甲/);
+});
+
+test('stationNext turns a bookmall page into its first chapter', async () => {
+  const plugin = await load(
+    makeHost(),
+    makeFetch({ '/bookmall/tab/v': () => json(BOOKMALL_BODY) }),
+  );
+  const tracks = await plugin.stationNext({ id: 'tab:5' });
+  assert.equal(tracks.length, 1);
+  assert.equal(tracks[0].id, '9001-8001');
+  assert.equal(tracks[0].showId, '9001');
+  assert.equal(tracks[0].name, '测试有声书');
+  assert.equal(tracks[0].album.name, '测试有声书');
+  // 同一本书在后续几页不再重复推。
+  assert.equal((await plugin.stationNext({ id: 'tab:5' })).length, 0);
+  // 书城各页轮完（8 页）后清空去重，从头再来一轮，续播不会永久卡住。
+  let wrapped = 0;
+  for (let i = 0; i < 7 && wrapped === 0; i += 1) wrapped = (await plugin.stationNext({ id: 'tab:5' })).length;
+  assert.equal(wrapped, 1);
+});
+
+test('stationNext ignores unknown station ids', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  assert.deepEqual(await plugin.stationNext({ id: 'nope' }), []);
+});

@@ -10181,21 +10181,22 @@ function cookieValue(cookie, name) {
   }
   return "";
 }
-async function webFetch(path, { query = [], body } = {}) {
+async function webFetch(path, { query = [], body, auth = true, allowEmpty = false, referer = ORIGIN + "/bookshelf?enter_from=menu" } = {}) {
   const cookie = String(host.storage.get(COOKIE_KEY) || "");
-  if (!cookie) throw failure("signIn", "\u8BF7\u5148\u767B\u5F55\u756A\u8304\u8D26\u53F7");
+  if (!cookie && auth) throw failure("signIn", "\u8BF7\u5148\u767B\u5F55\u756A\u8304\u8D26\u53F7");
   const url = new URL(ORIGIN + path);
   for (const [key, value] of query) url.searchParams.set(key, String(value));
   const headers = {
-    cookie,
-    "x-secsdk-csrf-token": cookieValue(cookie, "passport_csrf_token"),
     origin: ORIGIN,
-    // 书架写接口对 referer 敏感，统一按书架页来。
-    referer: ORIGIN + "/bookshelf?enter_from=menu",
+    referer,
     "user-agent": UA,
     accept: "application/json, text/plain, */*",
     "accept-language": "zh-CN,zh;q=0.9"
   };
+  if (cookie) {
+    headers.cookie = cookie;
+    headers["x-secsdk-csrf-token"] = cookieValue(cookie, "passport_csrf_token");
+  }
   const hasBody = body !== void 0;
   if (hasBody) headers["content-type"] = "application/json";
   const res = await fetch(url, {
@@ -10205,9 +10206,11 @@ async function webFetch(path, { query = [], body } = {}) {
   });
   if (res.status === 401) throw failure("signIn", "\u767B\u5F55\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55\u756A\u8304\u8D26\u53F7");
   if (!res.ok) throw failure("unavailable", `\u756A\u8304\u63A5\u53E3\u8FD4\u56DE ${res.status}`);
+  const raw = await res.text();
+  if (!raw && !allowEmpty) throw failure("unavailable", "\u756A\u8304\u63A5\u53E3\u6CA1\u6709\u8FD4\u56DE JSON");
   let data;
   try {
-    data = await res.json();
+    data = raw ? JSON.parse(raw) : {};
   } catch {
     throw failure("unavailable", "\u756A\u8304\u63A5\u53E3\u6CA1\u6709\u8FD4\u56DE JSON");
   }
@@ -10314,6 +10317,50 @@ async function reportProgress(bookId, itemId, index, readProgress2 = 0) {
       ["genre_type", "1"]
     ],
     body: {}
+  });
+}
+async function bookCommentList(bookId, offset, count = 20) {
+  return webFetch("/reading/ugc/novel_comment/book/v1", {
+    query: [
+      ["query_type", "0"],
+      ["offset", String(Math.max(0, Number(offset) || 0))],
+      ["count", String(count)],
+      ["sort", "create_time"],
+      ["need_hot_comment", "0"],
+      ["book_id", String(bookId)],
+      ["aid", "1967"]
+    ],
+    auth: false,
+    referer: ORIGIN + "/"
+  });
+}
+async function diggBookComment(bookId, commentId, on) {
+  await webFetch("/reading/ugc/novel_comment/digg/v:version/", {
+    query: [["aid", "1967"]],
+    body: {
+      comment_id: String(commentId),
+      digg_type: on ? 1 : 3,
+      target_type: 1,
+      book_id: String(bookId)
+    },
+    allowEmpty: true,
+    referer: ORIGIN + "/"
+  });
+}
+async function addBookComment(bookId, text2) {
+  return webFetch("/reading/ugc/novel_comment/add/v:version/", {
+    query: [["aid", "1967"]],
+    body: {
+      business_param: { book_id: String(bookId), score: 0 },
+      comment_type: 0,
+      commit_source: 1,
+      data_type: 2,
+      group_id: String(bookId),
+      group_type: 1,
+      text: String(text2)
+    },
+    allowEmpty: true,
+    referer: ORIGIN + "/"
   });
 }
 
@@ -10843,28 +10890,54 @@ async function show({ id, offset }) {
     more: start + PAGE_SIZE < result.chapters.length
   };
 }
-async function commentsOf({ kind, id, offset }) {
-  if (kind !== "show") return { comments: [], more: false };
-  const start = Math.max(0, Number(offset) || 0);
-  const data = await withClient((c) => c.get("/reading/ugc/novel_comment/book/v1/", [
-    ["book_id", String(id)],
-    ["offset", String(start)],
-    ["count", "20"]
-  ]));
-  const list = Array.isArray(data && data.comment) ? data.comment : [];
-  const comments = list.map((cm) => ({
+function toComment(cm) {
+  return {
     id: String(cm.comment_id || ""),
     author: cm.user_info && cm.user_info.user_name || "\u8BFB\u8005",
     avatarUrl: cm.user_info && cm.user_info.user_avatar || "",
     // 书评正文在 text；content 在部分响应里为空，不能直接用。
     text: String(cm.text || "").trim(),
     time: (Number(cm.create_timestamp) || 0) * 1e3,
-    likes: Number(cm.digg_count) || 0
-  })).filter((cm) => cm.id && cm.text);
+    likes: Number(cm.digg_count) || 0,
+    // user_digg 是布尔；匿名读时恒为 false。
+    liked: Boolean(cm.user_digg)
+  };
+}
+async function bookCommentPage(bookId, offset) {
+  const data = await bookCommentList(bookId, offset);
+  const list = Array.isArray(data && data.comment) ? data.comment : [];
+  const comments2 = list.map(toComment).filter((cm) => cm.id && cm.text);
   return {
-    comments,
-    total: Number(data.comment_cnt) || comments.length,
-    more: Boolean(data.has_more)
+    comments: comments2,
+    total: Number(data && data.comment_cnt) || comments2.length,
+    more: Boolean(data && data.has_more)
+  };
+}
+async function commentsOf({ kind, id, offset }) {
+  if (kind !== "show") return { comments: [], more: false };
+  return bookCommentPage(String(id), offset);
+}
+async function comments({ trackId, offset }) {
+  return bookCommentPage(likedBookId(trackId), offset);
+}
+async function likeComment({ trackId, commentId, on }) {
+  if (!signedIn()) throw failure2("signIn", "\u767B\u5F55\u756A\u8304\u540E\u624D\u80FD\u7ED9\u8BC4\u8BBA\u70B9\u8D5E");
+  await diggBookComment(likedBookId(trackId), commentId, on);
+}
+async function postComment({ trackId, text: text2 }) {
+  if (!signedIn()) throw failure2("signIn", "\u767B\u5F55\u756A\u8304\u540E\u624D\u80FD\u53D1\u8868\u8BC4\u8BBA");
+  const content = String(text2 || "").trim();
+  if (!content) throw failure2("invalid", "\u8BC4\u8BBA\u4E0D\u80FD\u4E3A\u7A7A");
+  const bookId = likedBookId(trackId);
+  const data = await addBookComment(bookId, content);
+  return {
+    id: String(data && (data.comment_id || data.id) || `local-${Date.now()}`),
+    author: "\u6211",
+    avatarUrl: "",
+    text: content,
+    time: Date.now(),
+    likes: 0,
+    liked: false
   };
 }
 function toneSetting(bookId) {
@@ -11177,6 +11250,90 @@ async function liked({ offset }) {
   const tracks = (await Promise.all(slice.map((book) => likedTrack(book).catch(() => null)))).filter(Boolean);
   return { tracks, more: start + PAGE_SIZE < books.length };
 }
+var stationCursors = /* @__PURE__ */ new Map();
+var STATION_PAGES = 8;
+var AUTHOR_PAGES = 2;
+function parseStation(id) {
+  const text2 = String(id || "");
+  if (text2.startsWith("tab:")) {
+    const type = Number(text2.slice(4));
+    return DISCOVER_TABS.some((tab) => tab.type === type) ? { kind: "tab", type } : null;
+  }
+  if (text2.startsWith("author:")) return { kind: "author", bookId: text2.slice(7) };
+  return null;
+}
+function stationTrack(book) {
+  const bookId = String(book.bookId || book.book_id || "");
+  const itemId = String(book.firstChapterItemId || "");
+  if (!bookId || !itemId) return null;
+  return {
+    id: episodeId(bookId, itemId),
+    name: book.title || "\u7B2C 1 \u7AE0",
+    showId: bookId,
+    description: book.abstract || "",
+    artists: book.author ? [{ name: book.author }] : [],
+    album: { name: book.title || "", imageUrl: book.coverUrl || book.coverUrlHd || "" }
+  };
+}
+async function stations() {
+  const out = DISCOVER_TABS.map((tab) => ({
+    id: `tab:${tab.type}`,
+    name: tab.title,
+    description: `\u4E66\u57CE\u300C${tab.title}\u300D\uFF0C\u542C\u5B8C\u4E00\u672C\u63A5\u7740\u63A8\u4E0B\u4E00\u672C`
+  }));
+  if (signedIn()) {
+    const rows = await recentProgress().catch(() => []);
+    const bookId = rows.length ? String(rows[0].book_id) : "";
+    const cat = bookId ? await catalogueOf(bookId).catch(() => null) : null;
+    const author = String(cat && cat.book && cat.book.author || "");
+    if (author) {
+      out.push({
+        id: `author:${bookId}`,
+        name: `\u540C\u4F5C\u8005 \xB7 ${author}`,
+        description: `\u6309\u300A${cat.book && cat.book.title || "\u6700\u8FD1\u5728\u542C"}\u300B\u7684\u4F5C\u8005\u63A8\u8350`,
+        imageUrl: cat.book && (cat.book.coverUrl || cat.book.coverUrlHd) || ""
+      });
+    }
+  }
+  return out;
+}
+function stationState(id) {
+  if (!stationCursors.has(id)) stationCursors.set(id, { page: 0, seen: /* @__PURE__ */ new Set() });
+  return stationCursors.get(id);
+}
+async function stationPage(station, state) {
+  if (station.kind === "author") {
+    const cat = await catalogueOf(station.bookId);
+    const author = String(cat.book && cat.book.author || "");
+    if (!author) return [];
+    const result2 = await withClient(
+      (c) => c.search(author, { tab: SEARCH_TABS.audio, offset: state.page * 20, count: 20 })
+    );
+    state.page = (state.page + 1) % AUTHOR_PAGES;
+    if (state.page === 0) state.seen.clear();
+    return result2.books || [];
+  }
+  const result = await withClient(
+    (c) => c.bookmall({ tabType: station.type, offset: 0, tabIndex: state.page })
+  );
+  state.page = (state.page + 1) % STATION_PAGES;
+  if (state.page === 0) state.seen.clear();
+  return result.books;
+}
+async function stationNext({ id }) {
+  const station = parseStation(id);
+  if (!station) return [];
+  const state = stationState(String(id));
+  const books = await stationPage(station, state);
+  const targets = [];
+  for (const book of books) {
+    const bookId = String(book.bookId || book.book_id || "");
+    if (!bookId || state.seen.has(bookId)) continue;
+    state.seen.add(bookId);
+    targets.push(book);
+  }
+  return targets.map(stationTrack).filter(Boolean);
+}
 async function subscribeShow({ id, on }) {
   try {
     if (on) await addToShelf(id);
@@ -11244,19 +11401,24 @@ async function progress({ id, position }) {
 export {
   account,
   browse,
+  comments,
   commentsOf,
   home,
   isLiked,
   like,
+  likeComment,
   likeEpisode,
   liked,
   lyrics,
   played,
+  postComment,
   progress,
   search,
   show,
   signIn,
   signOut,
+  stationNext,
+  stations,
   stopped,
   stream,
   subscribeShow,

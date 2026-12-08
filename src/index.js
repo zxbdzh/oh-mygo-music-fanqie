@@ -20,6 +20,9 @@ import {
   removeFromShelf,
   reportProgress,
   recentProgress,
+  bookCommentList,
+  diggBookComment,
+  addBookComment,
 } from './web.js';
 
 export { signIn, signOut, account };
@@ -698,17 +701,9 @@ export async function show({ id, offset }) {
 
 // ── 书评 ────────────────────────────────────────────────────────────────
 
-// 详情页的「评论」按钮走这里；只接书评（kind=show），章评不单独做。
-export async function commentsOf({ kind, id, offset }) {
-  if (kind !== 'show') return { comments: [], more: false };
-  const start = Math.max(0, Number(offset) || 0);
-  const data = await withClient((c) => c.get('/reading/ugc/novel_comment/book/v1/', [
-    ['book_id', String(id)],
-    ['offset', String(start)],
-    ['count', '20'],
-  ]));
-  const list = Array.isArray(data && data.comment) ? data.comment : [];
-  const comments = list.map((cm) => ({
+// 评论映射：书详情的热评和播放页的评论抽屉共用。
+function toComment(cm) {
+  return {
     id: String(cm.comment_id || ''),
     author: (cm.user_info && cm.user_info.user_name) || '读者',
     avatarUrl: (cm.user_info && cm.user_info.user_avatar) || '',
@@ -716,11 +711,53 @@ export async function commentsOf({ kind, id, offset }) {
     text: String(cm.text || '').trim(),
     time: (Number(cm.create_timestamp) || 0) * 1000,
     likes: Number(cm.digg_count) || 0,
-  })).filter((cm) => cm.id && cm.text);
+    // user_digg 是布尔；匿名读时恒为 false。
+    liked: Boolean(cm.user_digg),
+  };
+}
+
+async function bookCommentPage(bookId, offset) {
+  const data = await bookCommentList(bookId, offset);
+  const list = Array.isArray(data && data.comment) ? data.comment : [];
+  const comments = list.map(toComment).filter((cm) => cm.id && cm.text);
   return {
     comments,
-    total: Number(data.comment_cnt) || comments.length,
-    more: Boolean(data.has_more),
+    total: Number(data && data.comment_cnt) || comments.length,
+    more: Boolean(data && data.has_more),
+  };
+}
+
+// 详情页的「评论」按钮走这里；只接书评（kind=show），章评不单独做。
+export async function commentsOf({ kind, id, offset }) {
+  if (kind !== 'show') return { comments: [], more: false };
+  return bookCommentPage(String(id), offset);
+}
+
+// 播放页评论抽屉：番茄的评论按书聚合，章节 id 取前面的书号。
+export async function comments({ trackId, offset }) {
+  return bookCommentPage(likedBookId(trackId), offset);
+}
+
+export async function likeComment({ trackId, commentId, on }) {
+  if (!signedIn()) throw failure('signIn', '登录番茄后才能给评论点赞');
+  await diggBookComment(likedBookId(trackId), commentId, on);
+}
+
+// 发评后先把这条评论显示出来；接口只回 comment_id，作者按当前账号补。
+export async function postComment({ trackId, text }) {
+  if (!signedIn()) throw failure('signIn', '登录番茄后才能发表评论');
+  const content = String(text || '').trim();
+  if (!content) throw failure('invalid', '评论不能为空');
+  const bookId = likedBookId(trackId);
+  const data = await addBookComment(bookId, content);
+  return {
+    id: String((data && (data.comment_id || data.id)) || `local-${Date.now()}`),
+    author: '我',
+    avatarUrl: '',
+    text: content,
+    time: Date.now(),
+    likes: 0,
+    liked: false,
   };
 }
 
@@ -1096,6 +1133,107 @@ export async function liked({ offset }) {
   const slice = books.slice(start, start + PAGE_SIZE);
   const tracks = (await Promise.all(slice.map((book) => likedTrack(book).catch(() => null)))).filter(Boolean);
   return { tracks, more: start + PAGE_SIZE < books.length };
+}
+
+// ── 漫游电台 ────────────────────────────────────────────────────────────
+
+// 书城分类当无限书单；宿主只传电台 id，翻页游标和去重记在插件内存里。
+const stationCursors = new Map(); // id -> { page, seen: Set<bookId> }
+// 书城列表的 offset 翻页实测 101116，只能靠 tab_index 换热榜；
+// 实测同一 tab 每页 33 本，页与页互相有重叠，8 页足够轮很久。
+const STATION_PAGES = 8;
+// 同作者的搜索结果只有二十来本，翻两页基本见底。
+const AUTHOR_PAGES = 2;
+
+function parseStation(id) {
+  const text = String(id || '');
+  if (text.startsWith('tab:')) {
+    const type = Number(text.slice(4));
+    return DISCOVER_TABS.some((tab) => tab.type === type) ? { kind: 'tab', type } : null;
+  }
+  if (text.startsWith('author:')) return { kind: 'author', bookId: text.slice(7) };
+  return null;
+}
+
+// 一本一行：书城列表自带首章 id，直接拼成可播的一集，省掉每本书一次目录请求。
+// 时长留 0，播放时播放器按解出来的文件算。
+function stationTrack(book) {
+  const bookId = String(book.bookId || book.book_id || '');
+  const itemId = String(book.firstChapterItemId || '');
+  if (!bookId || !itemId) return null;
+  return {
+    id: episodeId(bookId, itemId),
+    name: book.title || '第 1 章',
+    showId: bookId,
+    description: book.abstract || '',
+    artists: book.author ? [{ name: book.author }] : [],
+    album: { name: book.title || '', imageUrl: book.coverUrl || book.coverUrlHd || '' },
+  };
+}
+
+export async function stations() {
+  const out = DISCOVER_TABS.map((tab) => ({
+    id: `tab:${tab.type}`,
+    name: tab.title,
+    description: `书城「${tab.title}」，听完一本接着推下一本`,
+  }));
+  // 同作者：用最近在听的那本找作者；没有记录或未登录就不出现。
+  if (signedIn()) {
+    const rows = await recentProgress().catch(() => []);
+    const bookId = rows.length ? String(rows[0].book_id) : '';
+    const cat = bookId ? await catalogueOf(bookId).catch(() => null) : null;
+    const author = String((cat && cat.book && cat.book.author) || '');
+    if (author) {
+      out.push({
+        id: `author:${bookId}`,
+        name: `同作者 · ${author}`,
+        description: `按《${(cat.book && cat.book.title) || '最近在听'}》的作者推荐`,
+        imageUrl: (cat.book && (cat.book.coverUrl || cat.book.coverUrlHd)) || '',
+      });
+    }
+  }
+  return out;
+}
+
+function stationState(id) {
+  if (!stationCursors.has(id)) stationCursors.set(id, { page: 0, seen: new Set() });
+  return stationCursors.get(id);
+}
+
+// 取一页书；轮到底就把游标和去重都归零，下一轮从头再推。
+async function stationPage(station, state) {
+  if (station.kind === 'author') {
+    const cat = await catalogueOf(station.bookId);
+    const author = String((cat.book && cat.book.author) || '');
+    if (!author) return [];
+    const result = await withClient((c) =>
+      c.search(author, { tab: SEARCH_TABS.audio, offset: state.page * 20, count: 20 }),
+    );
+    state.page = (state.page + 1) % AUTHOR_PAGES;
+    if (state.page === 0) state.seen.clear();
+    return result.books || [];
+  }
+  const result = await withClient((c) =>
+    c.bookmall({ tabType: station.type, offset: 0, tabIndex: state.page }),
+  );
+  state.page = (state.page + 1) % STATION_PAGES;
+  if (state.page === 0) state.seen.clear();
+  return result.books;
+}
+
+export async function stationNext({ id }) {
+  const station = parseStation(id);
+  if (!station) return [];
+  const state = stationState(String(id));
+  const books = await stationPage(station, state);
+  const targets = [];
+  for (const book of books) {
+    const bookId = String(book.bookId || book.book_id || '');
+    if (!bookId || state.seen.has(bookId)) continue;
+    state.seen.add(bookId);
+    targets.push(book);
+  }
+  return targets.map(stationTrack).filter(Boolean);
 }
 
 // 书详情页的订阅按钮写入同一份书架。
