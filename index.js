@@ -11065,6 +11065,118 @@ async function ttsTimePoints(bookId, itemId, playVid, wantedTone) {
   }
   return fallback || [];
 }
+var likedCache = null;
+function likedBookId(id) {
+  const text2 = String(id || "");
+  const at = text2.indexOf("-");
+  return at > 0 ? text2.slice(0, at) : text2;
+}
+function likedIndex() {
+  const cookie = String(host.storage.get(COOKIE_KEY) || "");
+  if (likedCache && likedCache.cookie === cookie) return likedCache.index;
+  const index = (async () => {
+    const books = await shelfBooks();
+    const ids = new Set(books.map((book) => String(book.book_id)));
+    const plainOfAudio = /* @__PURE__ */ new Map();
+    for (let i = 0; i < books.length; i += 6) {
+      await Promise.all(
+        books.slice(i, i + 6).map(async (book) => {
+          const id = String(book.book_id);
+          const result = await catalogueOf(id).catch(() => null);
+          const raw = result && result.book && result.book.raw;
+          for (const audioId of idListOf(raw && raw.related_audio_bookids)) {
+            plainOfAudio.set(String(audioId), id);
+          }
+        })
+      );
+    }
+    return { ids, plainOfAudio };
+  })();
+  likedCache = { cookie, index };
+  index.catch(() => {
+    if (likedCache && likedCache.index === index) likedCache = null;
+  });
+  return index;
+}
+function forgetLiked() {
+  likedCache = null;
+}
+async function isLiked({ ids }) {
+  const list = Array.isArray(ids) ? ids.map(String) : [];
+  const out = {};
+  if (!signedIn() || list.length === 0) return out;
+  let index;
+  try {
+    index = await likedIndex();
+  } catch {
+    return out;
+  }
+  for (const id of list) {
+    const bookId = likedBookId(id);
+    out[id] = index.ids.has(bookId) || index.plainOfAudio.has(bookId);
+  }
+  return out;
+}
+async function setLike(id, on) {
+  if (!signedIn()) throw failure2("signIn", "\u767B\u5F55\u756A\u8304\u540E\u624D\u80FD\u559C\u6B22");
+  const bookId = likedBookId(id);
+  let index = null;
+  try {
+    index = await likedIndex();
+  } catch {
+  }
+  const target = index && index.plainOfAudio.get(bookId) || bookId;
+  try {
+    if (on) await addToShelf(target);
+    else await removeFromShelf(target);
+  } finally {
+    forgetLiked();
+  }
+}
+async function like({ id, on }) {
+  await setLike(id, on);
+}
+async function likeEpisode({ id, on }) {
+  await setLike(id, on);
+}
+async function likedTrack(book) {
+  const entryId = String(book.book_id);
+  const own = await catalogueOf(entryId).catch(() => null);
+  if (!own || own.chapters.length === 0) return null;
+  let showId = entryId;
+  let catalogue = own;
+  if (own.book && own.book.bookType !== "1") {
+    const audioId = idListOf(own.book.raw && own.book.raw.related_audio_bookids)[0];
+    if (audioId) {
+      const audio = await catalogueOf(String(audioId)).catch(() => null);
+      if (audio && audio.chapters.length > 0) {
+        showId = String(audioId);
+        catalogue = audio;
+      }
+    }
+  }
+  const local = readProgress().books[showId] || null;
+  const heard = local && catalogue.chapters.find((ch) => String(ch.itemId) === String(local.itemId));
+  const chapter = heard || catalogue.chapters[0];
+  if (!chapter) return null;
+  const meta = {
+    id: showId,
+    name: catalogue.book && catalogue.book.title || book.book_name || "\u672A\u77E5\u4E66\u540D",
+    imageUrl: catalogue.book && (catalogue.book.coverUrl || catalogue.book.coverUrlHd) || book.thumb_url || "",
+    publisher: catalogue.book && catalogue.book.author || book.author || ""
+  };
+  const track = toEpisode(showId, chapter, meta, "");
+  if (heard && local) track.startAt = Math.max(0, Number(local.position) || 0);
+  return track;
+}
+async function liked({ offset }) {
+  if (!signedIn()) return { tracks: [], more: false };
+  const start = Math.max(0, Number(offset) || 0);
+  const books = await shelfBooks();
+  const slice = books.slice(start, start + PAGE_SIZE);
+  const tracks = (await Promise.all(slice.map((book) => likedTrack(book).catch(() => null)))).filter(Boolean);
+  return { tracks, more: start + PAGE_SIZE < books.length };
+}
 async function subscribeShow({ id, on }) {
   try {
     if (on) await addToShelf(id);
@@ -11134,6 +11246,10 @@ export {
   browse,
   commentsOf,
   home,
+  isLiked,
+  like,
+  likeEpisode,
+  liked,
   lyrics,
   played,
   progress,

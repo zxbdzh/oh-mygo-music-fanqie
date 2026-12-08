@@ -395,6 +395,20 @@ const SHELF_CATALOG = {
     item_data_list: [{ item_id: '8001', title: '第 5 章 雨夜', chapter_word_number: 900 }],
   },
 };
+// 书架那本书的目录：普通书 7056，对应的听书版是 7002。
+const SHELF_PLAIN_CATALOG = {
+  code: 0,
+  data: {
+    book_info: {
+      book_id: '7056',
+      book_name: '普通书名',
+      book_type: '0',
+      is_ebook: '1',
+      related_audio_bookids: '[7002]',
+    },
+    item_data_list: [{ item_id: '8001', title: '第1章 普通', chapter_word_number: 900 }],
+  },
+};
 // 同一部作品的两版：文字版（TTS）和音频版，书号、章节各自独立，不再互相映射。
 const TEXT_CATALOG = {
   code: 0,
@@ -640,8 +654,75 @@ test('subscribeShow writes the book to the shelf', async () => {
   assert.equal(JSON.parse(calls[1].init.body).identify_data[0].remove_type, 1);
 });
 
-test('stopped reports progress with index 0 once signed in', async () => {
-  let reported = '';
+test('isLiked marks the shelf book and its audio version', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/directory/all_items/v': (url) =>
+        json(String(url).includes('book_id=7002') ? AUDIO_CATALOG : SHELF_PLAIN_CATALOG),
+    }),
+  );
+  const liked = await plugin.isLiked({ ids: ['7056-8001', '7002-9001', '7002-9999', '9999-1'] });
+  assert.equal(liked['7056-8001'], true);
+  // 听书版是另一本书号，但同一部作品在书架里，听书章节的红心也要亮。
+  assert.equal(liked['7002-9001'], true);
+  assert.equal(liked['7002-9999'], true);
+  assert.equal(liked['9999-1'], false);
+});
+
+test('liking an audio chapter writes its plain book to the shelf', async () => {
+  const calls = [];
+  const plugin = await load(signedHost(), async (url, init = {}) => {
+    const text = String(url);
+    calls.push({ url: text, init });
+    if (text.includes('/service/2/device_register/')) {
+      return json({ device_id_str: '1001', install_id_str: '2002' });
+    }
+    if (text.includes('/bookshelf/info')) return json(SHELF_INFO);
+    if (text.includes('/bookshelf/multidetail')) return json(SHELF_DETAIL);
+    if (text.includes('/directory/all_items/v')) {
+      return json(text.includes('book_id=7002') ? AUDIO_CATALOG : SHELF_PLAIN_CATALOG);
+    }
+    return json({ code: 0, data: {} });
+  });
+  await plugin.likeEpisode({ id: '7002-9001', on: true });
+  const add = calls.find((call) => call.url.includes('bookshelf/add'));
+  assert.ok(add);
+  assert.equal(JSON.parse(add.init.body).identify_data[0].book_id, '7056');
+
+  await plugin.like({ id: '7002-9001', on: false });
+  const del = calls.find((call) => call.url.includes('bookshelf/delete'));
+  assert.ok(del);
+  assert.equal(JSON.parse(del.init.body).identify_data[0].book_id, '7056');
+});
+
+test('liked lists shelf books as their listening chapters', async () => {
+  const plugin = await load(
+    signedHost(),
+    makeFetch({
+      '/bookshelf/info': () => json(SHELF_INFO),
+      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
+      '/directory/all_items/v': (url) =>
+        json(String(url).includes('book_id=7002') ? AUDIO_CATALOG : SHELF_PLAIN_CATALOG),
+    }),
+  );
+  const page = await plugin.liked({ offset: 0 });
+  assert.equal(page.tracks.length, 1);
+  assert.equal(page.tracks[0].id, '7002-9001');
+  assert.equal(page.tracks[0].showId, '7002');
+  assert.equal(page.tracks[0].name, '001集 甲');
+  assert.equal(page.tracks[0].album.name, '音频版');
+  assert.equal(page.more, false);
+});
+
+test('liked stays empty without a cookie', async () => {
+  const plugin = await load(makeHost(), makeFetch({}));
+  assert.deepEqual(await plugin.liked({ offset: 0 }), { tracks: [], more: false });
+});
+
+test('stopped reports progress with index 0 once signed in', async () => {  let reported = '';
   let method = '';
   const plugin = await load(
     signedHost(),

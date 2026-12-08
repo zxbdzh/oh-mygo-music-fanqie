@@ -9,6 +9,7 @@
 import { FanqieClient, SEARCH_TABS } from './vendor/openfanqie/index.js';
 import { estimatedLRC, lrcTime, timePointLRC } from './lrc.js';
 import {
+  COOKIE_KEY,
   signedIn,
   signIn,
   signOut,
@@ -959,7 +960,144 @@ async function ttsTimePoints(bookId, itemId, playVid, wantedTone) {
 
 // ── 喜欢与订阅 ──────────────────────────────────────────────────────────
 
-// 「喜欢」就是书级加书架：不导出 like/likeEpisode，播放页不显示心形；
+// 番茄的「喜欢」就是书级加书架，没有章级喜欢。书架里存的是普通书书号，
+// 听书版是另一个书号，所以这里同时记住听书版书号，听书章节上的红心才会亮。
+// 书架每次变化都丢掉索引，下次按最新书架重建。
+
+let likedCache = null; // { cookie, index: Promise<{ids, plainOfAudio}> }
+
+// 章节 id 是「书号-章号」；不是这种格式时整串就是书号。
+function likedBookId(id) {
+  const text = String(id || '');
+  const at = text.indexOf('-');
+  return at > 0 ? text.slice(0, at) : text;
+}
+
+// 书架索引：书号集合 + 听书版书号到普通书书号的映射。
+// 普通书目录里才有 related_audio_bookids，所以每本书要读一次目录；目录本身有缓存。
+function likedIndex() {
+  const cookie = String(host.storage.get(COOKIE_KEY) || '');
+  if (likedCache && likedCache.cookie === cookie) return likedCache.index;
+  const index = (async () => {
+    const books = await shelfBooks();
+    const ids = new Set(books.map((book) => String(book.book_id)));
+    const plainOfAudio = new Map();
+    for (let i = 0; i < books.length; i += 6) {
+      await Promise.all(
+        books.slice(i, i + 6).map(async (book) => {
+          const id = String(book.book_id);
+          const result = await catalogueOf(id).catch(() => null);
+          const raw = result && result.book && result.book.raw;
+          for (const audioId of idListOf(raw && raw.related_audio_bookids)) {
+            plainOfAudio.set(String(audioId), id);
+          }
+        }),
+      );
+    }
+    return { ids, plainOfAudio };
+  })();
+  likedCache = { cookie, index };
+  // 读取失败不要留下一个永远拒绝的缓存。
+  index.catch(() => {
+    if (likedCache && likedCache.index === index) likedCache = null;
+  });
+  return index;
+}
+
+function forgetLiked() {
+  likedCache = null;
+}
+
+// 只有书架里的书（任意版本）算喜欢；未登录或书架读不到时都按未喜欢回答。
+export async function isLiked({ ids }) {
+  const list = Array.isArray(ids) ? ids.map(String) : [];
+  const out = {};
+  if (!signedIn() || list.length === 0) return out;
+  let index;
+  try {
+    index = await likedIndex();
+  } catch {
+    return out;
+  }
+  for (const id of list) {
+    const bookId = likedBookId(id);
+    out[id] = index.ids.has(bookId) || index.plainOfAudio.has(bookId);
+  }
+  return out;
+}
+
+// 宿主对带 showId 的章节调 likeEpisode，对普通曲目调 like；番茄只有书级喜欢，
+// 两个入口写同一份书架。听书版书号换回书架里的普通书再写/删。
+async function setLike(id, on) {
+  if (!signedIn()) throw failure('signIn', '登录番茄后才能喜欢');
+  const bookId = likedBookId(id);
+  let index = null;
+  try {
+    index = await likedIndex();
+  } catch {
+    /* 书架读不到时按传入的书号写，仍然尊重用户这次操作 */
+  }
+  const target = (index && index.plainOfAudio.get(bookId)) || bookId;
+  try {
+    if (on) await addToShelf(target);
+    else await removeFromShelf(target);
+  } finally {
+    forgetLiked();
+  }
+}
+
+export async function like({ id, on }) {
+  await setLike(id, on);
+}
+
+export async function likeEpisode({ id, on }) {
+  await setLike(id, on);
+}
+
+// 「我喜欢的音乐」：书架一本一行，优先取听书版，章节从上次听到的那集开始，
+// 没有记录就取第一集；分页跟着书架顺序走。
+async function likedTrack(book) {
+  const entryId = String(book.book_id);
+  const own = await catalogueOf(entryId).catch(() => null);
+  if (!own || own.chapters.length === 0) return null;
+  let showId = entryId;
+  let catalogue = own;
+  // 普通书换成对应的听书版；听书版条目本来就在书架里就直接用。
+  if (own.book && own.book.bookType !== '1') {
+    const audioId = idListOf(own.book.raw && own.book.raw.related_audio_bookids)[0];
+    if (audioId) {
+      const audio = await catalogueOf(String(audioId)).catch(() => null);
+      if (audio && audio.chapters.length > 0) {
+        showId = String(audioId);
+        catalogue = audio;
+      }
+    }
+  }
+  const local = readProgress().books[showId] || null;
+  const heard = local && catalogue.chapters.find((ch) => String(ch.itemId) === String(local.itemId));
+  const chapter = heard || catalogue.chapters[0];
+  if (!chapter) return null;
+  const meta = {
+    id: showId,
+    name: (catalogue.book && catalogue.book.title) || book.book_name || '未知书名',
+    imageUrl: (catalogue.book && (catalogue.book.coverUrl || catalogue.book.coverUrlHd)) || book.thumb_url || '',
+    publisher: (catalogue.book && catalogue.book.author) || book.author || '',
+  };
+  const track = toEpisode(showId, chapter, meta, '');
+  // 上次听到的就是这一集时带上秒数，点开接着听。
+  if (heard && local) track.startAt = Math.max(0, Number(local.position) || 0);
+  return track;
+}
+
+export async function liked({ offset }) {
+  if (!signedIn()) return { tracks: [], more: false };
+  const start = Math.max(0, Number(offset) || 0);
+  const books = await shelfBooks();
+  const slice = books.slice(start, start + PAGE_SIZE);
+  const tracks = (await Promise.all(slice.map((book) => likedTrack(book).catch(() => null)))).filter(Boolean);
+  return { tracks, more: start + PAGE_SIZE < books.length };
+}
+
 // 书详情页的订阅按钮写入同一份书架。
 export async function subscribeShow({ id, on }) {
   try {
