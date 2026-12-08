@@ -10537,13 +10537,11 @@ async function progressTracks() {
     })
   );
 }
-var plainOfAudio = /* @__PURE__ */ new Map();
 async function listenShow(book) {
   const plainId = String(book.book_id);
   const plain = await catalogueOf(plainId);
   const audioId = idListOf(plain.book && plain.book.raw && plain.book.raw.related_audio_bookids)[0];
   if (!audioId) return null;
-  plainOfAudio.set(String(audioId), plainId);
   const audio = await catalogueOf(audioId).catch(() => null);
   const audioBook = audio && audio.book || null;
   return {
@@ -10555,15 +10553,6 @@ async function listenShow(book) {
     publisher: book.author || audioBook && audioBook.author || "",
     episodeCount: audio ? audio.chapters.length : 0
   };
-}
-async function listenShows() {
-  const books = await shelfBooks();
-  const shows2 = [];
-  for (let i = 0; i < books.length; i += 6) {
-    const batch = await Promise.all(books.slice(i, i + 6).map((book) => listenShow(book).catch(() => null)));
-    shows2.push(...batch.filter(Boolean));
-  }
-  return shows2;
 }
 function mergeTracks(local, remote) {
   const byBook = /* @__PURE__ */ new Map();
@@ -10615,8 +10604,8 @@ async function search({ query, kind, offset }) {
   const result = await withClient(
     (c) => c.search(query, { tab: SEARCH_TABS.audio, offset: offset || 0, count: 20 })
   );
-  const shows2 = result.books.map(toShow);
-  return { shows: shows2, more: result.books.length >= 20 };
+  const shows = result.books.map(toShow);
+  return { shows, more: result.books.length >= 20 };
 }
 async function suggest({ query }) {
   if (!query) return [];
@@ -10739,10 +10728,15 @@ async function browse({ page }) {
       return { title: "\u6211\u7684\u542C\u4E66", sections: [{ empty: "\u767B\u5F55\u756A\u8304\u540E\uFF0C\u8FD9\u91CC\u663E\u793A\u4E66\u67B6\u91CC\u7684\u542C\u4E66\u7248" }] };
     }
     try {
-      const shows2 = await listenShows();
+      const books = await shelfBooks();
+      const shows = [];
+      for (let i = 0; i < books.length; i += 6) {
+        const batch = await Promise.all(books.slice(i, i + 6).map((book) => listenShow(book).catch(() => null)));
+        shows.push(...batch.filter(Boolean));
+      }
       return {
         title: "\u6211\u7684\u542C\u4E66",
-        sections: shows2.length ? [{ shows: shows2 }] : [{ empty: "\u4E66\u67B6\u91CC\u8FD8\u6CA1\u6709\u542C\u4E66\u7248\uFF0C\u5148\u53BB\u4E66\u57CE\u6DFB\u52A0" }]
+        sections: shows.length ? [{ shows }] : [{ empty: "\u4E66\u67B6\u91CC\u8FD8\u6CA1\u6709\u542C\u4E66\u7248\uFF0C\u5148\u53BB\u4E66\u57CE\u6DFB\u52A0" }]
       };
     } catch (err2) {
       return { title: "\u6211\u7684\u542C\u4E66", sections: [{ empty: err2.message || "\u8BFB\u53D6\u6211\u7684\u542C\u4E66\u5931\u8D25" }] };
@@ -10829,8 +10823,7 @@ async function show({ id, offset }) {
     description: [heardLine, intro].filter(Boolean).join("\n"),
     publisher: book.author,
     episodeCount: result.chapters.length,
-    // 听书版书号不直接在书架里；从播客页进来时按听书版对应的普通书查。
-    subscribed: onShelf.has(plainOfAudio.get(bookId) || bookId)
+    subscribed: onShelf.has(bookId)
   };
   showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
@@ -11072,16 +11065,10 @@ async function ttsTimePoints(bookId, itemId, playVid, wantedTone) {
   }
   return fallback || [];
 }
-async function shows() {
-  if (!signedIn()) return [];
-  const list = await listenShows();
-  return list.map((show2) => ({ ...show2, subscribed: true }));
-}
 async function subscribeShow({ id, on }) {
-  const shelfId = plainOfAudio.get(String(id)) || String(id);
   try {
-    if (on) await addToShelf(shelfId);
-    else await removeFromShelf(shelfId);
+    if (on) await addToShelf(id);
+    else await removeFromShelf(id);
   } catch (err2) {
     console.error("fanqie subscribe failed:", id, on, err2 && err2.code, err2 && err2.message);
     throw err2;
@@ -11152,7 +11139,6 @@ export {
   progress,
   search,
   show,
-  shows,
   signIn,
   signOut,
   stopped,

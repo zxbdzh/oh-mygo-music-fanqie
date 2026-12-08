@@ -315,16 +315,11 @@ async function progressTracks() {
 
 // 书架条目是普通书书号，听书版书号在普通书目录的 related_audio_bookids 里。
 // 我的听书按听书版书号列一行，点开就是真人录音的 001 集；没有听书版的书跳过。
-// 听书版书号 -> 书架里的普通书书号。播客页的节目用的是听书版书号，
-// 取消订阅时要换回书架实际存的那一条。
-const plainOfAudio = new Map();
-
 async function listenShow(book) {
   const plainId = String(book.book_id);
   const plain = await catalogueOf(plainId);
   const audioId = idListOf(plain.book && plain.book.raw && plain.book.raw.related_audio_bookids)[0];
   if (!audioId) return null;
-  plainOfAudio.set(String(audioId), plainId);
   // 听书版目录拿标题、封面和集数；取不到标题时退回普通书的名字。
   const audio = await catalogueOf(audioId).catch(() => null);
   const audioBook = (audio && audio.book) || null;
@@ -337,18 +332,6 @@ async function listenShow(book) {
     publisher: book.author || (audioBook && audioBook.author) || '',
     episodeCount: audio ? audio.chapters.length : 0,
   };
-}
-
-// 书架里的听书版列表，「我的听书」和播客页共用。每本要多查一次目录，
-// 分块并发，单本失败就跳过，不影响整页。
-async function listenShows() {
-  const books = await shelfBooks();
-  const shows = [];
-  for (let i = 0; i < books.length; i += 6) {
-    const batch = await Promise.all(books.slice(i, i + 6).map((book) => listenShow(book).catch(() => null)));
-    shows.push(...batch.filter(Boolean));
-  }
-  return shows;
 }
 
 // 本地和官方各记一份进度，同一本书只留一条；首页、我的听书和历史记录共用。
@@ -565,7 +548,13 @@ export async function browse({ page }) {
       return { title: '我的听书', sections: [{ empty: '登录番茄后，这里显示书架里的听书版' }] };
     }
     try {
-      const shows = await listenShows();
+      const books = await shelfBooks();
+      // 每本要多查一次目录，分块并发，单本失败就跳过，不影响整页。
+      const shows = [];
+      for (let i = 0; i < books.length; i += 6) {
+        const batch = await Promise.all(books.slice(i, i + 6).map((book) => listenShow(book).catch(() => null)));
+        shows.push(...batch.filter(Boolean));
+      }
       return {
         title: '我的听书',
         sections: shows.length ? [{ shows }] : [{ empty: '书架里还没有听书版，先去书城添加' }],
@@ -681,8 +670,7 @@ export async function show({ id, offset }) {
     description: [heardLine, intro].filter(Boolean).join('\n'),
     publisher: book.author,
     episodeCount: result.chapters.length,
-    // 听书版书号不直接在书架里；从播客页进来时按听书版对应的普通书查。
-    subscribed: onShelf.has(plainOfAudio.get(bookId) || bookId),
+    subscribed: onShelf.has(bookId),
   };
   showMetas.set(bookId, { name: meta.name, imageUrl: meta.imageUrl });
   const slice = result.chapters.slice(start, start + PAGE_SIZE);
@@ -971,23 +959,12 @@ async function ttsTimePoints(bookId, itemId, playVid, wantedTone) {
 
 // ── 喜欢与订阅 ──────────────────────────────────────────────────────────
 
-// 播客页：宿主内置的订阅列表。番茄没有播客订阅，这里把书架里的听书版当作
-// 已订阅节目，单书章节、续播和批量下载都走宿主现成的那套。
-// 未登录返回空列表，宿主显示空态，不把登录要求报成页面错误。
-export async function shows() {
-  if (!signedIn()) return [];
-  const list = await listenShows();
-  return list.map((show) => ({ ...show, subscribed: true }));
-}
-
 // 「喜欢」就是书级加书架：不导出 like/likeEpisode，播放页不显示心形；
 // 书详情页的订阅按钮写入同一份书架。
 export async function subscribeShow({ id, on }) {
-  // 播客页给的是听书版书号，书架存的是普通书；换回书架那条再删。
-  const shelfId = plainOfAudio.get(String(id)) || String(id);
   try {
-    if (on) await addToShelf(shelfId);
-    else await removeFromShelf(shelfId);
+    if (on) await addToShelf(id);
+    else await removeFromShelf(id);
   } catch (err) {
     // 宿主对源错误只显示通用文案，把上游原因留在控制台方便排查。
     console.error('fanqie subscribe failed:', id, on, err && err.code, err && err.message);

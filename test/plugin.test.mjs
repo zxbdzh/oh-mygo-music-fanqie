@@ -613,86 +613,14 @@ test('my listening asks to sign in without a cookie', async () => {
   assert.match(page.sections[0].empty, /登录/);
 });
 
-test('shows maps the shelf audio books into subscribed podcasts', async () => {
-  const plainShelf = {
-    code: 0,
-    data: {
-      book_info: {
-        book_id: '7056',
-        book_name: '普通书名',
-        book_type: '0',
-        is_ebook: '1',
-        related_audio_bookids: '[7002]',
-      },
-      item_data_list: [{ item_id: '8001', title: '第1章 普通', chapter_word_number: 900 }],
-    },
-  };
-  const plugin = await load(
-    signedHost(),
-    makeFetch({
-      '/bookshelf/info': () => json(SHELF_INFO),
-      '/bookshelf/multidetail': () => json(SHELF_DETAIL),
-      '/directory/all_items/v': (url) =>
-        json(String(url).includes('book_id=7002') ? AUDIO_CATALOG : plainShelf),
-    }),
-  );
-  const shows = await plugin.shows();
-  // 播客页列书架里的听书版，并标记为已订阅，宿主才不会显示「订阅」按钮。
-  assert.equal(shows.length, 1);
-  assert.equal(shows[0].id, '7002');
-  assert.equal(shows[0].name, '音频版');
-  assert.equal(shows[0].subscribed, true);
-});
-
-test('shows stays empty without a cookie', async () => {
-  const plugin = await load(makeHost(), makeFetch({}));
-  assert.deepEqual(await plugin.shows(), []);
-});
-
 test('history browse asks to sign in without a cookie', async () => {
   const plugin = await load(makeHost(), makeFetch({}));
   const page = await plugin.browse({ page: 'history' });
   assert.match(page.sections[0].empty, /登录/);
 });
 
-test('unsubscribing a podcast removes the plain book from the shelf', async () => {
-  const plainShelf = {
-    code: 0,
-    data: {
-      book_info: {
-        book_id: '7056',
-        book_name: '普通书名',
-        book_type: '0',
-        is_ebook: '1',
-        related_audio_bookids: '[7002]',
-      },
-      item_data_list: [{ item_id: '8001', title: '第1章 普通', chapter_word_number: 900 }],
-    },
-  };
+test('subscribeShow writes the book to the shelf', async () => {
   const calls = [];
-  const plugin = await load(signedHost(), async (url, init = {}) => {
-    const text = String(url);
-    calls.push({ url: text, init });
-    // 目录请求会先做匿名设备注册，缺了它客户端初始化就失败。
-    if (text.includes('/service/2/device_register/')) {
-      return json({ device_id_str: '1001', install_id_str: '2002' });
-    }
-    if (text.includes('/bookshelf/info')) return json(SHELF_INFO);
-    if (text.includes('/bookshelf/multidetail')) return json(SHELF_DETAIL);
-    if (text.includes('/directory/all_items/v')) {
-      return json(text.includes('book_id=7002') ? AUDIO_CATALOG : plainShelf);
-    }
-    return json({ code: 0, data: {} });
-  });
-  // 先加载播客页，让插件记住听书版书号对应的普通书。
-  await plugin.shows();
-  await plugin.subscribeShow({ id: '7002', on: false });
-  const del = calls.find((call) => call.url.includes('bookshelf/delete'));
-  assert.ok(del);
-  assert.equal(JSON.parse(del.init.body).identify_data[0].book_id, '7056');
-});
-
-test('subscribeShow writes the book to the shelf', async () => {  const calls = [];
   const plugin = await load(signedHost(), async (url, init = {}) => {
     calls.push({ url: String(url), init });
     return json({ code: 0, data: {} });
