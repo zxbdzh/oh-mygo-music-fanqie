@@ -9,3 +9,6 @@ scripts/build.ps1
 
 # npm 依赖
 node_modules/
+
+# Pi agent 会话缓存
+.pi/
