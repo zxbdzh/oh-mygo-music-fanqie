@@ -8,6 +8,7 @@
  */
 import { FanqieClient, SEARCH_TABS } from './vendor/openfanqie/index.js';
 import { estimatedLRC, lrcTime, timePointLRC } from './lrc.js';
+import { listener, linked, progressData, progressKey, updateListening } from './listening.js';
 import {
   COOKIE_KEY,
   signedIn,
@@ -205,14 +206,12 @@ function toEpisode(bookId, chapter, show, description) {
 
 // ── 本地进度 ────────────────────────────────────────────────────────────
 
-// 每本书记一条：最后听的章、章序、章内位置和更新时间。番茄只收章级进度，
-// 秒级位置只能本地记；首页「继续收听」和书架文案都读这一份。
-const PROGRESS_KEY = 'fanqie.progress';
+// 旧版历史在首次开启同步时由用户明确归属。
 const PROGRESS_LIMIT = 20;
 const showMetas = new Map(); // bookId -> { name, imageUrl }，续播卡片要显示书名和封面
 
 function readProgress() {
-  const data = host.storage.get(PROGRESS_KEY);
+  const data = progressData();
   const books = data && typeof data.books === 'object' ? data.books : {};
   const order = Array.isArray(data && data.order)
     ? data.order.map(String).filter((id) => books[id])
@@ -221,12 +220,14 @@ function readProgress() {
 }
 
 function writeProgress(books, order) {
-  host.storage.set(PROGRESS_KEY, { books, order: order.slice(0, PROGRESS_LIMIT) });
+  const key = progressKey();
+  if (key) host.storage.set(key, { books, order: order.slice(0, PROGRESS_LIMIT) });
 }
 
 // saveProgress 把一本书听到哪里写进本地；目录在手时顺便补章名，
 // 自然播完则把续播点挪到下一章开头。
 async function saveProgress({ bookId, itemId, position, duration, finished }) {
+  const owner = progressKey();
   const progress = readProgress();
   const old = progress.books[bookId] || {};
   let chapters = null;
@@ -265,6 +266,7 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
     at: Date.now(),
   };
   progress.books[bookId] = entry;
+  if (linked() || owner !== progressKey()) return entry;
   writeProgress(progress.books, [bookId, ...progress.order.filter((id) => id !== bookId)]);
   return entry;
 }
@@ -354,7 +356,75 @@ function mergeTracks(local, remote) {
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
 
-// 本地进度映射成条目：历史记录先用它，再与官方进度合并。
+// WebDAV 只存编号。标题按需查，目录不可用时保留可播放的编号和时间。
+async function syncedTracks() {
+  const user = listener();
+  const { conflicts } = updateListening({ op: 'status' });
+  const tracks = continueTracks();
+  // 目录按小批量补齐，避免新设备顺序等待整页请求。
+  for (let i = 0; i < tracks.length; i += 4) {
+    await Promise.all(tracks.slice(i, i + 4).map(async (track) => {
+      const { bookId, itemId } = parseEpisodeId(track.id);
+      track.resume = true;
+      if (!track.album.name || track.name === '继续收听') {
+        const cat = readyCatalogues.get(bookId) || await catalogueOf(bookId).catch(() => null);
+        const chapter = cat?.chapters.find((ch) => String(ch.itemId) === itemId);
+        track.album = { name: cat?.book?.title || bookId, imageUrl: cat?.book?.coverUrl || '' };
+        track.name = chapter?.title || itemId;
+      }
+      if (conflicts[bookId]) track.name += ' · 请选择进度';
+    }));
+    if (user !== listener()) return [];
+  }
+  return tracks;
+}
+
+// 这里不等待网络，避免保存暂停位置或从系统媒体键恢复时被目录请求挡住。
+export function listening(req) {
+  if (req.op !== 'checkpoint' && req.op !== 'resume') return updateListening(req);
+  const status = updateListening({ op: 'status' });
+  if (!req.user || status.user !== req.user || !status.binding || status.binding !== req.binding)
+    throw new Error('听书账号或目录已变更');
+  const { bookId, itemId } = parseEpisodeId(req.id);
+  const old = readProgress().books[bookId] || {};
+  const cat = readyCatalogues.get(bookId);
+  const chapters = cat?.chapters || [];
+  const audio = playingAudio.get(req.id);
+  if (req.op === 'resume') {
+    if (!old.itemId || status.conflicts[bookId]) return status;
+    const at = chapters.findIndex((ch) => String(ch.itemId) === old.itemId);
+    if (cat && at < 0) return { ...status, missing: true };
+    const show = { name: cat?.book?.title || old.bookName || bookId, imageUrl: cat?.book?.coverUrl || old.cover,
+      publisher: cat?.book?.author || '' };
+    const list = at < 0 ? [{ itemId: old.itemId, title: old.title || old.itemId }] : chapters.slice(at, at + PAGE_SIZE);
+    status.queue = list.map((ch) => toEpisode(bookId, ch, show, old.intro));
+    status.queue[0].startAt = old.position;
+    status.queue[0].duration = old.measured || status.queue[0].duration;
+    status.tone = old.tone || '0';
+    return status;
+  }
+  const index = chapters.findIndex((ch) => String(ch.itemId) === itemId);
+  const next = req.reason === 'finish' && index >= 0 && chapters[index + 1];
+  const chapter = next || chapters[index];
+  const duration = next ? 0 : req.duration || audio?.duration || (old.itemId === itemId && old.measured) || 0;
+  const tone = audio?.tone || toneSetting(bookId);
+  let position = next ? 0 : Math.max(0, req.position || 0);
+  const fallback = req.reason === 'start' && !next && audio && tone !== toneSetting(bookId);
+  if (fallback && old.itemId === itemId && old.measured && duration && position > 0)
+    position = Math.round(position / old.measured * duration);
+  const entry = {
+    itemId: next ? String(next.itemId) : itemId, index: next ? index + 1 : index,
+    title: chapter?.title || req.name || itemId, bookName: cat?.book?.title || req.album || old.bookName || bookId,
+    cover: cat?.book?.coverUrl || old.cover || '', intro: old.intro || '', position, duration, measured: duration,
+    tone, at: Date.now(),
+  };
+  const answer = updateListening({ ...req, op: 'save', book: bookId, entry });
+  if (fallback) {
+    answer.fallback = true;
+    answer.position = position;
+  }
+  return answer;
+}
 function continueTracks() {
   const { books, order } = readProgress();
   return order
@@ -362,7 +432,7 @@ function continueTracks() {
       const entry = books[bookId];
       if (!entry || !entry.itemId) return null;
       // 早期直接开播留下的空记录只有 id，没有章名和书名，显示出来只是一排「继续收听」。
-      if (!entry.title && !entry.bookName) return null;
+      if (!entry.title && !entry.bookName && !linked()) return null;
       return {
         id: episodeId(bookId, entry.itemId),
         name: entry.title || '继续收听',
@@ -383,6 +453,7 @@ function continueTracks() {
 // 书架文案：本地进度更新时优先用它，能显示比番茄更细的秒数。
 function shelfProgressText(book) {
   const local = readProgress().books[String(book.book_id)];
+  if (linked()) return local ? '听到 ' + (local.title || local.itemId) + ' · ' + clockText(local.position) : '';
   const serverAt = Number(book.progress && book.progress.read_timestamp) * 1000 || 0;
   const chapter = book.item_show_title || book.title || '';
   if (local && Number(local.index) >= 0 && Number(local.at) >= serverAt) {
@@ -528,7 +599,8 @@ export async function browse({ page }) {
   // 历史记录：官方全量进度为主，本地更新的秒级记录补位，不区分普通书和听书。
   if (page === 'history') {
     let tracks = continueTracks();
-    if (signedIn()) {
+    if (linked()) tracks = await syncedTracks();
+    else if (signedIn()) {
       try {
         tracks = mergeTracks(tracks, await progressTracks());
       } catch (err) {
@@ -568,10 +640,14 @@ export async function browse({ page }) {
     }
   }
   const sections = [];
+  if (linked()) {
+    const tracks = await syncedTracks();
+    if (tracks.length) sections.push({ title: '继续收听', tracks, oneRow: true });
+  }
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null)),
   )).filter((section) => section && section.shows.length > 0);
-  if (tabs.length === 0) throw failure('unavailable', '书城暂时没有返回内容');
+  if (!tabs.length && !sections.length) throw failure('unavailable', '书城暂时没有返回内容');
   // 榜单失败不影响首页主体，静默跳过。
   const rank = await rankSection({ oneRow: true }).catch(() => null);
   if (rank && rank.shows.length > 0) tabs.push(rank);
@@ -647,10 +723,11 @@ export async function show({ id, offset }) {
   const [result, onShelf, progressRows] = await Promise.all([
     withClient((c) => c.catalog(bookId)),
     signedIn() ? shelfBookIds().catch(() => new Set()) : new Set(),
-    signedIn() ? recentProgress().catch(() => []) : [],
+    signedIn() && !linked() ? recentProgress().catch(() => []) : [],
   ]);
   // 播放结束要按章序号回传进度，目录先留在内存里，避免再请求一次。
   catalogues.set(bookId, Promise.resolve(result));
+  readyCatalogues.set(bookId, result);
   const book = result.book || { bookId, title: '' };
   // 普通书（纯文本 + 官方 TTS）和听书版各有自己的章节和音源，详情页只列当前这本，
   // 不再换成同名听书版：普通书的 TTS 走 playinfo 的 req_type=0 直接能播。
@@ -660,7 +737,8 @@ export async function show({ id, offset }) {
     : null;
   const resumeAt = heard ? heard.position : 0;
   // 上次听到的位置放在简介第一行，进详情页就能看到；章节行里还会标一次。
-  const heardLine = resumeChapter
+  const conflict = linked() && updateListening({ op: 'status' }).conflicts[bookId];
+  const heardLine = conflict ? '多台设备的进度不同，请选择续听位置' : resumeChapter
     ? [`上次听到 ${resumeChapter.title || '这一章'}`, resumeAt > 0 ? clockText(resumeAt) : '']
         .filter(Boolean)
         .join(' · ')
@@ -886,10 +964,14 @@ export async function stream({ id, quality }) {
     if (tone === '0' || !err || String(err.code) !== '101019') throw err;
     tone = '0';
     info = await audioInfo(bookId, itemId, tone, q);
+    const saved = linked() && readProgress().books[bookId];
+    if (saved && saved.itemId === itemId && saved.position > 0 && !(saved.measured && info.duration))
+      throw failure('unavailable', '上次音色不可用，无法定位，已保留原进度');
   }
   // 音色进缓存键，切换音色才会落成新文件。
   const out = cachePath(bookId, itemId, `${tone}.${q}`);
   const result = await decryptOnce(info, out);
+  playingAudio.set(id, { tone, duration: Math.round(info.duration * 1000) });
   return {
     url: fileURL(out),
     type: 'm4a',
@@ -1252,10 +1334,15 @@ export async function subscribeShow({ id, on }) {
 
 // 目录缓存：bookId -> Promise<{book, chapters}>，详情页、续播和回传共用。
 const catalogues = new Map();
+const readyCatalogues = new Map();
+const playingAudio = new Map();
 
 function catalogueOf(bookId) {
   if (!catalogues.has(bookId)) {
-    const pending = withClient((c) => c.catalog(bookId)).catch((err) => {
+    const pending = withClient((c) => c.catalog(bookId)).then((result) => {
+      readyCatalogues.set(bookId, result);
+      return result;
+    }).catch((err) => {
       // 失败的缓存要删掉，否则这本书之后永远报同一个错。
       catalogues.delete(bookId);
       throw err;
@@ -1277,6 +1364,7 @@ async function reportBookProgress(bookId, itemId, position, duration) {
     const chapters = await chaptersOf(bookId);
     // 只校验这一章属于本书，避免把别书的 item 写进这本书。
     if (!chapters.some((chapter) => String(chapter.itemId) === String(itemId))) return;
+    if (linked()) return;
     await reportProgress(bookId, itemId, 0, positionToReadProgress(position, duration));
   } catch {
     /* 回传失败不影响本地播放 */
@@ -1286,6 +1374,7 @@ async function reportBookProgress(bookId, itemId, position, duration) {
 // played 在每次开播时由宿主调用：换章就从头记，续播同一章保留上次秒数，
 // 并把当前位置同步给官方，官方 App 这时切过来能看到同一章。
 export async function played({ id }) {
+  if (linked()) return;
   const { bookId, itemId } = parseEpisodeId(id);
   const old = readProgress().books[bookId];
   const same = old && String(old.itemId) === String(itemId);
@@ -1297,6 +1386,7 @@ export async function played({ id }) {
 
 // stopped 在每次播放结束时由宿主调用：先记本地秒级位置，再同步官方。
 export async function stopped({ id, heard, duration, position, finished }) {
+  if (linked()) return;
   const { bookId, itemId } = parseEpisodeId(id);
   const old = readProgress().books[bookId];
   const heardMs = Math.max(0, Number(heard) || 0);
@@ -1316,6 +1406,7 @@ export async function stopped({ id, heard, duration, position, finished }) {
 // progress 由宿主在播放中定期调用：只更新位置，不结算也不推进章节，
 // 让官方那边的进度跟着播放往前走。
 export async function progress({ id, position }) {
+  if (linked()) return;
   const { bookId, itemId } = parseEpisodeId(id);
   const old = readProgress().books[bookId];
   if (!old || String(old.itemId) !== String(itemId)) return;

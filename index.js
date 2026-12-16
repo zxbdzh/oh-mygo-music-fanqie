@@ -29,9 +29,9 @@ var __export = (target, all) => {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key) && key !== except)
-        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    for (let key2 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key2) && key2 !== except)
+        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
   }
   return to;
 };
@@ -1984,12 +1984,12 @@ var require_aes_js = __commonJS({
         }
         return result;
       }
-      var AES = function(key) {
+      var AES = function(key2) {
         if (!(this instanceof AES)) {
           throw Error("AES must be instanitated with `new`");
         }
         Object.defineProperty(this, "key", {
-          value: coerceArray(key, true)
+          value: coerceArray(key2, true)
         });
         this._prepare();
       };
@@ -2101,13 +2101,13 @@ var require_aes_js = __commonJS({
         }
         return result;
       };
-      var ModeOfOperationECB = function(key) {
+      var ModeOfOperationECB = function(key2) {
         if (!(this instanceof ModeOfOperationECB)) {
           throw Error("AES must be instanitated with `new`");
         }
         this.description = "Electronic Code Block";
         this.name = "ecb";
-        this._aes = new AES(key);
+        this._aes = new AES(key2);
       };
       ModeOfOperationECB.prototype.encrypt = function(plaintext) {
         plaintext = coerceArray(plaintext);
@@ -2137,7 +2137,7 @@ var require_aes_js = __commonJS({
         }
         return plaintext;
       };
-      var ModeOfOperationCBC = function(key, iv) {
+      var ModeOfOperationCBC = function(key2, iv) {
         if (!(this instanceof ModeOfOperationCBC)) {
           throw Error("AES must be instanitated with `new`");
         }
@@ -2149,7 +2149,7 @@ var require_aes_js = __commonJS({
           throw new Error("invalid initialation vector size (must be 16 bytes)");
         }
         this._lastCipherblock = coerceArray(iv, true);
-        this._aes = new AES(key);
+        this._aes = new AES(key2);
       };
       ModeOfOperationCBC.prototype.encrypt = function(plaintext) {
         plaintext = coerceArray(plaintext);
@@ -2185,7 +2185,7 @@ var require_aes_js = __commonJS({
         }
         return plaintext;
       };
-      var ModeOfOperationCFB = function(key, iv, segmentSize) {
+      var ModeOfOperationCFB = function(key2, iv, segmentSize) {
         if (!(this instanceof ModeOfOperationCFB)) {
           throw Error("AES must be instanitated with `new`");
         }
@@ -2201,7 +2201,7 @@ var require_aes_js = __commonJS({
         }
         this.segmentSize = segmentSize;
         this._shiftRegister = coerceArray(iv, true);
-        this._aes = new AES(key);
+        this._aes = new AES(key2);
       };
       ModeOfOperationCFB.prototype.encrypt = function(plaintext) {
         if (plaintext.length % this.segmentSize != 0) {
@@ -2235,7 +2235,7 @@ var require_aes_js = __commonJS({
         }
         return plaintext;
       };
-      var ModeOfOperationOFB = function(key, iv) {
+      var ModeOfOperationOFB = function(key2, iv) {
         if (!(this instanceof ModeOfOperationOFB)) {
           throw Error("AES must be instanitated with `new`");
         }
@@ -2248,7 +2248,7 @@ var require_aes_js = __commonJS({
         }
         this._lastPrecipher = coerceArray(iv, true);
         this._lastPrecipherIndex = 16;
-        this._aes = new AES(key);
+        this._aes = new AES(key2);
       };
       ModeOfOperationOFB.prototype.encrypt = function(plaintext) {
         var encrypted = coerceArray(plaintext, true);
@@ -2305,7 +2305,7 @@ var require_aes_js = __commonJS({
           }
         }
       };
-      var ModeOfOperationCTR = function(key, counter) {
+      var ModeOfOperationCTR = function(key2, counter) {
         if (!(this instanceof ModeOfOperationCTR)) {
           throw Error("AES must be instanitated with `new`");
         }
@@ -2317,7 +2317,7 @@ var require_aes_js = __commonJS({
         this._counter = counter;
         this._remainingCounter = null;
         this._remainingCounterIndex = 16;
-        this._aes = new AES(key);
+        this._aes = new AES(key2);
       };
       ModeOfOperationCTR.prototype.encrypt = function(plaintext) {
         var encrypted = coerceArray(plaintext, true);
@@ -2542,17 +2542,17 @@ var md5$1 = { exports: {} };
       return method;
     };
     var createHmacOutputMethod = function(outputType) {
-      return function(key, message) {
-        return new HmacMd5(key, true).update(message)[outputType]();
+      return function(key2, message) {
+        return new HmacMd5(key2, true).update(message)[outputType]();
       };
     };
     var createHmacMethod = function() {
       var method = createHmacOutputMethod("hex");
-      method.create = function(key) {
-        return new HmacMd5(key);
+      method.create = function(key2) {
+        return new HmacMd5(key2);
       };
-      method.update = function(key, message) {
-        return method.create(key).update(message);
+      method.update = function(key2, message) {
+        return method.create(key2).update(message);
       };
       for (var i = 0; i < OUTPUT_TYPES.length; ++i) {
         var type = OUTPUT_TYPES[i];
@@ -2912,13 +2912,13 @@ var md5$1 = { exports: {} };
         return base64Str;
       };
     }
-    function HmacMd5(key, sharedMemory) {
-      var i, result = formatMessage(key);
-      key = result[0];
+    function HmacMd5(key2, sharedMemory) {
+      var i, result = formatMessage(key2);
+      key2 = result[0];
       if (result[1]) {
-        var bytes = [], length = key.length, index = 0, code, code2;
+        var bytes = [], length = key2.length, index = 0, code, code2;
         for (i = 0; i < length; ++i) {
-          code = key.charCodeAt(i);
+          code = key2.charCodeAt(i);
           if (code < 128) {
             bytes[index++] = code;
           } else if (code < 2048) {
@@ -2928,7 +2928,7 @@ var md5$1 = { exports: {} };
             bytes[index++] = 224 | code >>> 12;
             bytes[index++] = 128 | code >>> 6 & 63;
             bytes[index++] = 128 | code & 63;
-          } else if (code < 56320 && (code2 = key.charCodeAt(i + 1)) >= 56320 && code2 < 57344) {
+          } else if (code < 56320 && (code2 = key2.charCodeAt(i + 1)) >= 56320 && code2 < 57344) {
             ++i;
             code = 65536 + ((code & 1023) << 10 | code2 & 1023);
             bytes[index++] = 240 | code >>> 18;
@@ -2941,14 +2941,14 @@ var md5$1 = { exports: {} };
             bytes[index++] = 189;
           }
         }
-        key = bytes;
+        key2 = bytes;
       }
-      if (key.length > 64) {
-        key = new Md5(true).update(key).array();
+      if (key2.length > 64) {
+        key2 = new Md5(true).update(key2).array();
       }
       var oKeyPad = [], iKeyPad = [];
       for (i = 0; i < 64; ++i) {
-        var b = key[i] || 0;
+        var b = key2[i] || 0;
         oKeyPad[i] = 92 ^ b;
         iKeyPad[i] = 54 ^ b;
       }
@@ -3238,17 +3238,17 @@ var sha512$1 = { exports: {} };
       return method;
     };
     var createHmacOutputMethod = function(outputType, bits) {
-      return function(key, message) {
-        return new HmacSha512(key, bits, true).update(message)[outputType]();
+      return function(key2, message) {
+        return new HmacSha512(key2, bits, true).update(message)[outputType]();
       };
     };
     var createHmacMethod = function(bits) {
       var method = createHmacOutputMethod("hex", bits);
-      method.create = function(key) {
-        return new HmacSha512(key, bits);
+      method.create = function(key2) {
+        return new HmacSha512(key2, bits);
       };
-      method.update = function(key, message) {
-        return method.create(key).update(message);
+      method.update = function(key2, message) {
+        return method.create(key2).update(message);
       };
       for (var i = 0; i < OUTPUT_TYPES.length; ++i) {
         var type = OUTPUT_TYPES[i];
@@ -3807,13 +3807,13 @@ var sha512$1 = { exports: {} };
         hash.blocks[i] = this.blocks[i];
       }
     };
-    function HmacSha512(key, bits, sharedMemory) {
-      var i, result = formatMessage(key);
-      key = result[0];
+    function HmacSha512(key2, bits, sharedMemory) {
+      var i, result = formatMessage(key2);
+      key2 = result[0];
       if (result[1]) {
-        var bytes = [], length = key.length, index = 0, code, code2;
+        var bytes = [], length = key2.length, index = 0, code, code2;
         for (i = 0; i < length; ++i) {
-          code = key.charCodeAt(i);
+          code = key2.charCodeAt(i);
           if (code < 128) {
             bytes[index++] = code;
           } else if (code < 2048) {
@@ -3823,7 +3823,7 @@ var sha512$1 = { exports: {} };
             bytes[index++] = 224 | code >>> 12;
             bytes[index++] = 128 | code >>> 6 & 63;
             bytes[index++] = 128 | code & 63;
-          } else if (code < 56320 && (code2 = key.charCodeAt(i + 1)) >= 56320 && code2 < 57344) {
+          } else if (code < 56320 && (code2 = key2.charCodeAt(i + 1)) >= 56320 && code2 < 57344) {
             ++i;
             code = 65536 + ((code & 1023) << 10 | code2 & 1023);
             bytes[index++] = 240 | code >>> 18;
@@ -3836,14 +3836,14 @@ var sha512$1 = { exports: {} };
             bytes[index++] = 189;
           }
         }
-        key = bytes;
+        key2 = bytes;
       }
-      if (key.length > 128) {
-        key = new Sha512(bits, true).update(key).array();
+      if (key2.length > 128) {
+        key2 = new Sha512(bits, true).update(key2).array();
       }
       var oKeyPad = [], iKeyPad = [];
       for (i = 0; i < 128; ++i) {
-        var b = key[i] || 0;
+        var b = key2[i] || 0;
         oKeyPad[i] = 92 ^ b;
         iKeyPad[i] = 54 ^ b;
       }
@@ -3954,11 +3954,11 @@ function pkcs7Unpad(data) {
   }
   return data.subarray(0, data.length - pad);
 }
-function cbc(algorithm, key, iv, decrypting2) {
+function cbc(algorithm, key2, iv, decrypting2) {
   if (!/^aes-(128|192|256)-cbc$/.test(String(algorithm))) {
     throw new Error("unsupported cipher: " + algorithm);
   }
-  const op = new import_aes_js.default.ModeOfOperation.cbc(new Uint8Array(key), new Uint8Array(iv));
+  const op = new import_aes_js.default.ModeOfOperation.cbc(new Uint8Array(key2), new Uint8Array(iv));
   let autoPadding = true;
   const chunks = [];
   let finished = false;
@@ -3987,11 +3987,11 @@ function cbc(algorithm, key, iv, decrypting2) {
     }
   };
 }
-function createCipheriv(algorithm, key, iv) {
-  return cbc(algorithm, key, iv, false);
+function createCipheriv(algorithm, key2, iv) {
+  return cbc(algorithm, key2, iv, false);
 }
-function createDecipheriv(algorithm, key, iv) {
-  return cbc(algorithm, key, iv, true);
+function createDecipheriv(algorithm, key2, iv) {
+  return cbc(algorithm, key2, iv, true);
 }
 
 // src/vendor/openfanqie/protocol/device.js
@@ -5979,8 +5979,8 @@ var deflate_1$2 = {
   deflateSetDictionary: deflateSetDictionary_1,
   deflateInfo
 };
-var _has = (obj, key) => {
-  return Object.prototype.hasOwnProperty.call(obj, key);
+var _has = (obj, key2) => {
+  return Object.prototype.hasOwnProperty.call(obj, key2);
 };
 var assign = function(obj) {
   const sources = Array.prototype.slice.call(arguments, 1);
@@ -6344,7 +6344,7 @@ var inffast = function inflate_fast(strm, start) {
   let from;
   let from_source;
   let input, output;
-  const state = strm.state;
+  const state2 = strm.state;
   _in = strm.next_in;
   input = strm.input;
   last = _in + (strm.avail_in - 5);
@@ -6352,17 +6352,17 @@ var inffast = function inflate_fast(strm, start) {
   output = strm.output;
   beg = _out - (start - strm.avail_out);
   end = _out + (strm.avail_out - 257);
-  dmax = state.dmax;
-  wsize = state.wsize;
-  whave = state.whave;
-  wnext = state.wnext;
-  s_window = state.window;
-  hold = state.hold;
-  bits = state.bits;
-  lcode = state.lencode;
-  dcode = state.distcode;
-  lmask = (1 << state.lenbits) - 1;
-  dmask = (1 << state.distbits) - 1;
+  dmax = state2.dmax;
+  wsize = state2.wsize;
+  whave = state2.whave;
+  wnext = state2.wnext;
+  s_window = state2.window;
+  hold = state2.hold;
+  bits = state2.bits;
+  lcode = state2.lencode;
+  dcode = state2.distcode;
+  lmask = (1 << state2.lenbits) - 1;
+  dmask = (1 << state2.distbits) - 1;
   top:
     do {
       if (bits < 15) {
@@ -6419,7 +6419,7 @@ var inffast = function inflate_fast(strm, start) {
                   dist += hold & (1 << op) - 1;
                   if (dist > dmax) {
                     strm.msg = "invalid distance too far back";
-                    state.mode = BAD$1;
+                    state2.mode = BAD$1;
                     break top;
                   }
                   hold >>>= op;
@@ -6428,9 +6428,9 @@ var inffast = function inflate_fast(strm, start) {
                   if (dist > op) {
                     op = dist - op;
                     if (op > whave) {
-                      if (state.sane) {
+                      if (state2.sane) {
                         strm.msg = "invalid distance too far back";
-                        state.mode = BAD$1;
+                        state2.mode = BAD$1;
                         break top;
                       }
                     }
@@ -6508,7 +6508,7 @@ var inffast = function inflate_fast(strm, start) {
                   continue dodist;
                 } else {
                   strm.msg = "invalid distance code";
-                  state.mode = BAD$1;
+                  state2.mode = BAD$1;
                   break top;
                 }
                 break;
@@ -6517,11 +6517,11 @@ var inffast = function inflate_fast(strm, start) {
             here = lcode[(here & 65535) + (hold & (1 << op) - 1)];
             continue dolen;
           } else if (op & 32) {
-            state.mode = TYPE$1;
+            state2.mode = TYPE$1;
             break top;
           } else {
             strm.msg = "invalid literal/length code";
-            state.mode = BAD$1;
+            state2.mode = BAD$1;
             break top;
           }
           break;
@@ -6535,8 +6535,8 @@ var inffast = function inflate_fast(strm, start) {
   strm.next_out = _out;
   strm.avail_in = _in < last ? 5 + (last - _in) : 5 - (_in - last);
   strm.avail_out = _out < end ? 257 + (end - _out) : 257 - (_out - end);
-  state.hold = hold;
-  state.bits = bits;
+  state2.hold = hold;
+  state2.bits = bits;
   return;
 };
 var MAXBITS = 15;
@@ -6941,8 +6941,8 @@ var inflateStateCheck = (strm) => {
   if (!strm) {
     return 1;
   }
-  const state = strm.state;
-  if (!state || state.strm !== strm || state.mode < HEAD || state.mode > SYNC) {
+  const state2 = strm.state;
+  if (!state2 || state2.strm !== strm || state2.mode < HEAD || state2.mode > SYNC) {
     return 1;
   }
   return 0;
@@ -6951,34 +6951,34 @@ var inflateResetKeep = (strm) => {
   if (inflateStateCheck(strm)) {
     return Z_STREAM_ERROR$1;
   }
-  const state = strm.state;
-  strm.total_in = strm.total_out = state.total = 0;
+  const state2 = strm.state;
+  strm.total_in = strm.total_out = state2.total = 0;
   strm.msg = "";
-  if (state.wrap) {
-    strm.adler = state.wrap & 1;
+  if (state2.wrap) {
+    strm.adler = state2.wrap & 1;
   }
-  state.mode = HEAD;
-  state.last = 0;
-  state.havedict = 0;
-  state.flags = -1;
-  state.dmax = 32768;
-  state.head = null;
-  state.hold = 0;
-  state.bits = 0;
-  state.lencode = state.lendyn = new Int32Array(ENOUGH_LENS);
-  state.distcode = state.distdyn = new Int32Array(ENOUGH_DISTS);
-  state.sane = 1;
-  state.back = -1;
+  state2.mode = HEAD;
+  state2.last = 0;
+  state2.havedict = 0;
+  state2.flags = -1;
+  state2.dmax = 32768;
+  state2.head = null;
+  state2.hold = 0;
+  state2.bits = 0;
+  state2.lencode = state2.lendyn = new Int32Array(ENOUGH_LENS);
+  state2.distcode = state2.distdyn = new Int32Array(ENOUGH_DISTS);
+  state2.sane = 1;
+  state2.back = -1;
   return Z_OK$1;
 };
 var inflateReset = (strm) => {
   if (inflateStateCheck(strm)) {
     return Z_STREAM_ERROR$1;
   }
-  const state = strm.state;
-  state.wsize = 0;
-  state.whave = 0;
-  state.wnext = 0;
+  const state2 = strm.state;
+  state2.wsize = 0;
+  state2.whave = 0;
+  state2.wnext = 0;
   return inflateResetKeep(strm);
 };
 var inflateReset2 = (strm, windowBits) => {
@@ -6986,7 +6986,7 @@ var inflateReset2 = (strm, windowBits) => {
   if (inflateStateCheck(strm)) {
     return Z_STREAM_ERROR$1;
   }
-  const state = strm.state;
+  const state2 = strm.state;
   if (windowBits < 0) {
     wrap = 0;
     windowBits = -windowBits;
@@ -6999,22 +6999,22 @@ var inflateReset2 = (strm, windowBits) => {
   if (windowBits && (windowBits < 8 || windowBits > 15)) {
     return Z_STREAM_ERROR$1;
   }
-  if (state.window !== null && state.wbits !== windowBits) {
-    state.window = null;
+  if (state2.window !== null && state2.wbits !== windowBits) {
+    state2.window = null;
   }
-  state.wrap = wrap;
-  state.wbits = windowBits;
+  state2.wrap = wrap;
+  state2.wbits = windowBits;
   return inflateReset(strm);
 };
 var inflateInit2 = (strm, windowBits) => {
   if (!strm) {
     return Z_STREAM_ERROR$1;
   }
-  const state = new InflateState();
-  strm.state = state;
-  state.strm = strm;
-  state.window = null;
-  state.mode = HEAD;
+  const state2 = new InflateState();
+  strm.state = state2;
+  state2.strm = strm;
+  state2.window = null;
+  state2.mode = HEAD;
   const ret = inflateReset2(strm, windowBits);
   if (ret !== Z_OK$1) {
     strm.state = null;
@@ -7027,76 +7027,76 @@ var inflateInit = (strm) => {
 var virgin = true;
 var lenfix;
 var distfix;
-var fixedtables = (state) => {
+var fixedtables = (state2) => {
   if (virgin) {
     lenfix = new Int32Array(512);
     distfix = new Int32Array(32);
     let sym = 0;
     while (sym < 144) {
-      state.lens[sym++] = 8;
+      state2.lens[sym++] = 8;
     }
     while (sym < 256) {
-      state.lens[sym++] = 9;
+      state2.lens[sym++] = 9;
     }
     while (sym < 280) {
-      state.lens[sym++] = 7;
+      state2.lens[sym++] = 7;
     }
     while (sym < 288) {
-      state.lens[sym++] = 8;
+      state2.lens[sym++] = 8;
     }
-    inftrees(LENS, state.lens, 0, 288, lenfix, 0, state.work, { bits: 9 });
+    inftrees(LENS, state2.lens, 0, 288, lenfix, 0, state2.work, { bits: 9 });
     sym = 0;
     while (sym < 32) {
-      state.lens[sym++] = 5;
+      state2.lens[sym++] = 5;
     }
-    inftrees(DISTS, state.lens, 0, 32, distfix, 0, state.work, { bits: 5 });
+    inftrees(DISTS, state2.lens, 0, 32, distfix, 0, state2.work, { bits: 5 });
     virgin = false;
   }
-  state.lencode = lenfix;
-  state.lenbits = 9;
-  state.distcode = distfix;
-  state.distbits = 5;
+  state2.lencode = lenfix;
+  state2.lenbits = 9;
+  state2.distcode = distfix;
+  state2.distbits = 5;
 };
 var updatewindow = (strm, src, end, copy) => {
   let dist;
-  const state = strm.state;
-  if (state.window === null) {
-    state.window = new Uint8Array(1 << state.wbits);
+  const state2 = strm.state;
+  if (state2.window === null) {
+    state2.window = new Uint8Array(1 << state2.wbits);
   }
-  if (state.wsize === 0) {
-    state.wsize = 1 << state.wbits;
-    state.wnext = 0;
-    state.whave = 0;
+  if (state2.wsize === 0) {
+    state2.wsize = 1 << state2.wbits;
+    state2.wnext = 0;
+    state2.whave = 0;
   }
-  if (copy >= state.wsize) {
-    state.window.set(src.subarray(end - state.wsize, end), 0);
-    state.wnext = 0;
-    state.whave = state.wsize;
+  if (copy >= state2.wsize) {
+    state2.window.set(src.subarray(end - state2.wsize, end), 0);
+    state2.wnext = 0;
+    state2.whave = state2.wsize;
   } else {
-    dist = state.wsize - state.wnext;
+    dist = state2.wsize - state2.wnext;
     if (dist > copy) {
       dist = copy;
     }
-    state.window.set(src.subarray(end - copy, end - copy + dist), state.wnext);
+    state2.window.set(src.subarray(end - copy, end - copy + dist), state2.wnext);
     copy -= dist;
     if (copy) {
-      state.window.set(src.subarray(end - copy, end), 0);
-      state.wnext = copy;
-      state.whave = state.wsize;
+      state2.window.set(src.subarray(end - copy, end), 0);
+      state2.wnext = copy;
+      state2.whave = state2.wsize;
     } else {
-      state.wnext += dist;
-      if (state.wnext === state.wsize) {
-        state.wnext = 0;
+      state2.wnext += dist;
+      if (state2.wnext === state2.wsize) {
+        state2.wnext = 0;
       }
-      if (state.whave < state.wsize) {
-        state.whave += dist;
+      if (state2.whave < state2.wsize) {
+        state2.whave += dist;
       }
     }
   }
   return 0;
 };
 var inflate$2 = (strm, flush) => {
-  let state;
+  let state2;
   let input, output;
   let next;
   let put;
@@ -7122,9 +7122,9 @@ var inflate$2 = (strm, flush) => {
   if (inflateStateCheck(strm) || !strm.output || !strm.input && strm.avail_in !== 0) {
     return Z_STREAM_ERROR$1;
   }
-  state = strm.state;
-  if (state.mode === TYPE) {
-    state.mode = TYPEDO;
+  state2 = strm.state;
+  if (state2.mode === TYPE) {
+    state2.mode = TYPEDO;
   }
   put = strm.next_out;
   output = strm.output;
@@ -7132,17 +7132,17 @@ var inflate$2 = (strm, flush) => {
   next = strm.next_in;
   input = strm.input;
   have = strm.avail_in;
-  hold = state.hold;
-  bits = state.bits;
+  hold = state2.hold;
+  bits = state2.bits;
   _in = have;
   _out = left;
   ret = Z_OK$1;
   inf_leave:
     for (; ; ) {
-      switch (state.mode) {
+      switch (state2.mode) {
         case HEAD:
-          if (state.wrap === 0) {
-            state.mode = TYPEDO;
+          if (state2.wrap === 0) {
+            state2.mode = TYPEDO;
             break;
           }
           while (bits < 16) {
@@ -7153,48 +7153,48 @@ var inflate$2 = (strm, flush) => {
             hold += input[next++] << bits;
             bits += 8;
           }
-          if (state.wrap & 2 && hold === 35615) {
-            if (state.wbits === 0) {
-              state.wbits = 15;
+          if (state2.wrap & 2 && hold === 35615) {
+            if (state2.wbits === 0) {
+              state2.wbits = 15;
             }
-            state.check = 0;
+            state2.check = 0;
             hbuf[0] = hold & 255;
             hbuf[1] = hold >>> 8 & 255;
-            state.check = crc32_1(state.check, hbuf, 2, 0);
+            state2.check = crc32_1(state2.check, hbuf, 2, 0);
             hold = 0;
             bits = 0;
-            state.mode = FLAGS;
+            state2.mode = FLAGS;
             break;
           }
-          if (state.head) {
-            state.head.done = false;
+          if (state2.head) {
+            state2.head.done = false;
           }
-          if (!(state.wrap & 1) || /* check if zlib header allowed */
+          if (!(state2.wrap & 1) || /* check if zlib header allowed */
           (((hold & 255) << 8) + (hold >> 8)) % 31) {
             strm.msg = "incorrect header check";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
           if ((hold & 15) !== Z_DEFLATED) {
             strm.msg = "unknown compression method";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
           hold >>>= 4;
           bits -= 4;
           len = (hold & 15) + 8;
-          if (state.wbits === 0) {
-            state.wbits = len;
+          if (state2.wbits === 0) {
+            state2.wbits = len;
           }
-          if (len > 15 || len > state.wbits) {
+          if (len > 15 || len > state2.wbits) {
             strm.msg = "invalid window size";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.dmax = 1 << state.wbits;
-          state.flags = 0;
-          strm.adler = state.check = 1;
-          state.mode = hold & 512 ? DICTID : TYPE;
+          state2.dmax = 1 << state2.wbits;
+          state2.flags = 0;
+          strm.adler = state2.check = 1;
+          state2.mode = hold & 512 ? DICTID : TYPE;
           hold = 0;
           bits = 0;
           break;
@@ -7207,28 +7207,28 @@ var inflate$2 = (strm, flush) => {
             hold += input[next++] << bits;
             bits += 8;
           }
-          state.flags = hold;
-          if ((state.flags & 255) !== Z_DEFLATED) {
+          state2.flags = hold;
+          if ((state2.flags & 255) !== Z_DEFLATED) {
             strm.msg = "unknown compression method";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          if (state.flags & 57344) {
+          if (state2.flags & 57344) {
             strm.msg = "unknown header flags set";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          if (state.head) {
-            state.head.text = hold >> 8 & 1;
+          if (state2.head) {
+            state2.head.text = hold >> 8 & 1;
           }
-          if (state.flags & 512 && state.wrap & 4) {
+          if (state2.flags & 512 && state2.wrap & 4) {
             hbuf[0] = hold & 255;
             hbuf[1] = hold >>> 8 & 255;
-            state.check = crc32_1(state.check, hbuf, 2, 0);
+            state2.check = crc32_1(state2.check, hbuf, 2, 0);
           }
           hold = 0;
           bits = 0;
-          state.mode = TIME;
+          state2.mode = TIME;
         /* falls through */
         case TIME:
           while (bits < 32) {
@@ -7239,19 +7239,19 @@ var inflate$2 = (strm, flush) => {
             hold += input[next++] << bits;
             bits += 8;
           }
-          if (state.head) {
-            state.head.time = hold;
+          if (state2.head) {
+            state2.head.time = hold;
           }
-          if (state.flags & 512 && state.wrap & 4) {
+          if (state2.flags & 512 && state2.wrap & 4) {
             hbuf[0] = hold & 255;
             hbuf[1] = hold >>> 8 & 255;
             hbuf[2] = hold >>> 16 & 255;
             hbuf[3] = hold >>> 24 & 255;
-            state.check = crc32_1(state.check, hbuf, 4, 0);
+            state2.check = crc32_1(state2.check, hbuf, 4, 0);
           }
           hold = 0;
           bits = 0;
-          state.mode = OS;
+          state2.mode = OS;
         /* falls through */
         case OS:
           while (bits < 16) {
@@ -7262,21 +7262,21 @@ var inflate$2 = (strm, flush) => {
             hold += input[next++] << bits;
             bits += 8;
           }
-          if (state.head) {
-            state.head.xflags = hold & 255;
-            state.head.os = hold >> 8;
+          if (state2.head) {
+            state2.head.xflags = hold & 255;
+            state2.head.os = hold >> 8;
           }
-          if (state.flags & 512 && state.wrap & 4) {
+          if (state2.flags & 512 && state2.wrap & 4) {
             hbuf[0] = hold & 255;
             hbuf[1] = hold >>> 8 & 255;
-            state.check = crc32_1(state.check, hbuf, 2, 0);
+            state2.check = crc32_1(state2.check, hbuf, 2, 0);
           }
           hold = 0;
           bits = 0;
-          state.mode = EXLEN;
+          state2.mode = EXLEN;
         /* falls through */
         case EXLEN:
-          if (state.flags & 1024) {
+          if (state2.flags & 1024) {
             while (bits < 16) {
               if (have === 0) {
                 break inf_leave;
@@ -7285,35 +7285,35 @@ var inflate$2 = (strm, flush) => {
               hold += input[next++] << bits;
               bits += 8;
             }
-            state.length = hold;
-            if (state.head) {
-              state.head.extra_len = hold;
+            state2.length = hold;
+            if (state2.head) {
+              state2.head.extra_len = hold;
             }
-            if (state.flags & 512 && state.wrap & 4) {
+            if (state2.flags & 512 && state2.wrap & 4) {
               hbuf[0] = hold & 255;
               hbuf[1] = hold >>> 8 & 255;
-              state.check = crc32_1(state.check, hbuf, 2, 0);
+              state2.check = crc32_1(state2.check, hbuf, 2, 0);
             }
             hold = 0;
             bits = 0;
-          } else if (state.head) {
-            state.head.extra = null;
+          } else if (state2.head) {
+            state2.head.extra = null;
           }
-          state.mode = EXTRA;
+          state2.mode = EXTRA;
         /* falls through */
         case EXTRA:
-          if (state.flags & 1024) {
-            copy = state.length;
+          if (state2.flags & 1024) {
+            copy = state2.length;
             if (copy > have) {
               copy = have;
             }
             if (copy) {
-              if (state.head) {
-                len = state.head.extra_len - state.length;
-                if (!state.head.extra) {
-                  state.head.extra = new Uint8Array(state.head.extra_len);
+              if (state2.head) {
+                len = state2.head.extra_len - state2.length;
+                if (!state2.head.extra) {
+                  state2.head.extra = new Uint8Array(state2.head.extra_len);
                 }
-                state.head.extra.set(
+                state2.head.extra.set(
                   input.subarray(
                     next,
                     // extra field is limited to 65536 bytes
@@ -7324,73 +7324,73 @@ var inflate$2 = (strm, flush) => {
                   len
                 );
               }
-              if (state.flags & 512 && state.wrap & 4) {
-                state.check = crc32_1(state.check, input, copy, next);
+              if (state2.flags & 512 && state2.wrap & 4) {
+                state2.check = crc32_1(state2.check, input, copy, next);
               }
               have -= copy;
               next += copy;
-              state.length -= copy;
+              state2.length -= copy;
             }
-            if (state.length) {
+            if (state2.length) {
               break inf_leave;
             }
           }
-          state.length = 0;
-          state.mode = NAME;
+          state2.length = 0;
+          state2.mode = NAME;
         /* falls through */
         case NAME:
-          if (state.flags & 2048) {
+          if (state2.flags & 2048) {
             if (have === 0) {
               break inf_leave;
             }
             copy = 0;
             do {
               len = input[next + copy++];
-              if (state.head && len && state.length < 65536) {
-                state.head.name += String.fromCharCode(len);
+              if (state2.head && len && state2.length < 65536) {
+                state2.head.name += String.fromCharCode(len);
               }
             } while (len && copy < have);
-            if (state.flags & 512 && state.wrap & 4) {
-              state.check = crc32_1(state.check, input, copy, next);
+            if (state2.flags & 512 && state2.wrap & 4) {
+              state2.check = crc32_1(state2.check, input, copy, next);
             }
             have -= copy;
             next += copy;
             if (len) {
               break inf_leave;
             }
-          } else if (state.head) {
-            state.head.name = null;
+          } else if (state2.head) {
+            state2.head.name = null;
           }
-          state.length = 0;
-          state.mode = COMMENT;
+          state2.length = 0;
+          state2.mode = COMMENT;
         /* falls through */
         case COMMENT:
-          if (state.flags & 4096) {
+          if (state2.flags & 4096) {
             if (have === 0) {
               break inf_leave;
             }
             copy = 0;
             do {
               len = input[next + copy++];
-              if (state.head && len && state.length < 65536) {
-                state.head.comment += String.fromCharCode(len);
+              if (state2.head && len && state2.length < 65536) {
+                state2.head.comment += String.fromCharCode(len);
               }
             } while (len && copy < have);
-            if (state.flags & 512 && state.wrap & 4) {
-              state.check = crc32_1(state.check, input, copy, next);
+            if (state2.flags & 512 && state2.wrap & 4) {
+              state2.check = crc32_1(state2.check, input, copy, next);
             }
             have -= copy;
             next += copy;
             if (len) {
               break inf_leave;
             }
-          } else if (state.head) {
-            state.head.comment = null;
+          } else if (state2.head) {
+            state2.head.comment = null;
           }
-          state.mode = HCRC;
+          state2.mode = HCRC;
         /* falls through */
         case HCRC:
-          if (state.flags & 512) {
+          if (state2.flags & 512) {
             while (bits < 16) {
               if (have === 0) {
                 break inf_leave;
@@ -7399,20 +7399,20 @@ var inflate$2 = (strm, flush) => {
               hold += input[next++] << bits;
               bits += 8;
             }
-            if (state.wrap & 4 && hold !== (state.check & 65535)) {
+            if (state2.wrap & 4 && hold !== (state2.check & 65535)) {
               strm.msg = "header crc mismatch";
-              state.mode = BAD;
+              state2.mode = BAD;
               break;
             }
             hold = 0;
             bits = 0;
           }
-          if (state.head) {
-            state.head.hcrc = state.flags >> 9 & 1;
-            state.head.done = true;
+          if (state2.head) {
+            state2.head.hcrc = state2.flags >> 9 & 1;
+            state2.head.done = true;
           }
-          strm.adler = state.check = 0;
-          state.mode = TYPE;
+          strm.adler = state2.check = 0;
+          state2.mode = TYPE;
           break;
         case DICTID:
           while (bits < 32) {
@@ -7423,23 +7423,23 @@ var inflate$2 = (strm, flush) => {
             hold += input[next++] << bits;
             bits += 8;
           }
-          strm.adler = state.check = zswap32(hold);
+          strm.adler = state2.check = zswap32(hold);
           hold = 0;
           bits = 0;
-          state.mode = DICT;
+          state2.mode = DICT;
         /* falls through */
         case DICT:
-          if (state.havedict === 0) {
+          if (state2.havedict === 0) {
             strm.next_out = put;
             strm.avail_out = left;
             strm.next_in = next;
             strm.avail_in = have;
-            state.hold = hold;
-            state.bits = bits;
+            state2.hold = hold;
+            state2.bits = bits;
             return Z_NEED_DICT$1;
           }
-          strm.adler = state.check = 1;
-          state.mode = TYPE;
+          strm.adler = state2.check = 1;
+          state2.mode = TYPE;
         /* falls through */
         case TYPE:
           if (flush === Z_BLOCK || flush === Z_TREES) {
@@ -7447,10 +7447,10 @@ var inflate$2 = (strm, flush) => {
           }
         /* falls through */
         case TYPEDO:
-          if (state.last) {
+          if (state2.last) {
             hold >>>= bits & 7;
             bits -= bits & 7;
-            state.mode = CHECK;
+            state2.mode = CHECK;
             break;
           }
           while (bits < 3) {
@@ -7461,16 +7461,16 @@ var inflate$2 = (strm, flush) => {
             hold += input[next++] << bits;
             bits += 8;
           }
-          state.last = hold & 1;
+          state2.last = hold & 1;
           hold >>>= 1;
           bits -= 1;
           switch (hold & 3) {
             case 0:
-              state.mode = STORED;
+              state2.mode = STORED;
               break;
             case 1:
-              fixedtables(state);
-              state.mode = LEN_;
+              fixedtables(state2);
+              state2.mode = LEN_;
               if (flush === Z_TREES) {
                 hold >>>= 2;
                 bits -= 2;
@@ -7478,11 +7478,11 @@ var inflate$2 = (strm, flush) => {
               }
               break;
             case 2:
-              state.mode = TABLE;
+              state2.mode = TABLE;
               break;
             case 3:
               strm.msg = "invalid block type";
-              state.mode = BAD;
+              state2.mode = BAD;
           }
           hold >>>= 2;
           bits -= 2;
@@ -7500,22 +7500,22 @@ var inflate$2 = (strm, flush) => {
           }
           if ((hold & 65535) !== (hold >>> 16 ^ 65535)) {
             strm.msg = "invalid stored block lengths";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.length = hold & 65535;
+          state2.length = hold & 65535;
           hold = 0;
           bits = 0;
-          state.mode = COPY_;
+          state2.mode = COPY_;
           if (flush === Z_TREES) {
             break inf_leave;
           }
         /* falls through */
         case COPY_:
-          state.mode = COPY;
+          state2.mode = COPY;
         /* falls through */
         case COPY:
-          copy = state.length;
+          copy = state2.length;
           if (copy) {
             if (copy > have) {
               copy = have;
@@ -7531,10 +7531,10 @@ var inflate$2 = (strm, flush) => {
             next += copy;
             left -= copy;
             put += copy;
-            state.length -= copy;
+            state2.length -= copy;
             break;
           }
-          state.mode = TYPE;
+          state2.mode = TYPE;
           break;
         case TABLE:
           while (bits < 14) {
@@ -7545,25 +7545,25 @@ var inflate$2 = (strm, flush) => {
             hold += input[next++] << bits;
             bits += 8;
           }
-          state.nlen = (hold & 31) + 257;
+          state2.nlen = (hold & 31) + 257;
           hold >>>= 5;
           bits -= 5;
-          state.ndist = (hold & 31) + 1;
+          state2.ndist = (hold & 31) + 1;
           hold >>>= 5;
           bits -= 5;
-          state.ncode = (hold & 15) + 4;
+          state2.ncode = (hold & 15) + 4;
           hold >>>= 4;
           bits -= 4;
-          if (state.nlen > 286 || state.ndist > 30) {
+          if (state2.nlen > 286 || state2.ndist > 30) {
             strm.msg = "too many length or distance symbols";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.have = 0;
-          state.mode = LENLENS;
+          state2.have = 0;
+          state2.mode = LENLENS;
         /* falls through */
         case LENLENS:
-          while (state.have < state.ncode) {
+          while (state2.have < state2.ncode) {
             while (bits < 3) {
               if (have === 0) {
                 break inf_leave;
@@ -7572,30 +7572,30 @@ var inflate$2 = (strm, flush) => {
               hold += input[next++] << bits;
               bits += 8;
             }
-            state.lens[order[state.have++]] = hold & 7;
+            state2.lens[order[state2.have++]] = hold & 7;
             hold >>>= 3;
             bits -= 3;
           }
-          while (state.have < 19) {
-            state.lens[order[state.have++]] = 0;
+          while (state2.have < 19) {
+            state2.lens[order[state2.have++]] = 0;
           }
-          state.lencode = state.lendyn;
-          state.lenbits = 7;
-          opts = { bits: state.lenbits };
-          ret = inftrees(CODES, state.lens, 0, 19, state.lencode, 0, state.work, opts);
-          state.lenbits = opts.bits;
+          state2.lencode = state2.lendyn;
+          state2.lenbits = 7;
+          opts = { bits: state2.lenbits };
+          ret = inftrees(CODES, state2.lens, 0, 19, state2.lencode, 0, state2.work, opts);
+          state2.lenbits = opts.bits;
           if (ret) {
             strm.msg = "invalid code lengths set";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.have = 0;
-          state.mode = CODELENS;
+          state2.have = 0;
+          state2.mode = CODELENS;
         /* falls through */
         case CODELENS:
-          while (state.have < state.nlen + state.ndist) {
+          while (state2.have < state2.nlen + state2.ndist) {
             for (; ; ) {
-              here = state.lencode[hold & (1 << state.lenbits) - 1];
+              here = state2.lencode[hold & (1 << state2.lenbits) - 1];
               here_bits = here >>> 24;
               here_op = here >>> 16 & 255;
               here_val = here & 65535;
@@ -7612,7 +7612,7 @@ var inflate$2 = (strm, flush) => {
             if (here_val < 16) {
               hold >>>= here_bits;
               bits -= here_bits;
-              state.lens[state.have++] = here_val;
+              state2.lens[state2.have++] = here_val;
             } else {
               if (here_val === 16) {
                 n = here_bits + 2;
@@ -7626,12 +7626,12 @@ var inflate$2 = (strm, flush) => {
                 }
                 hold >>>= here_bits;
                 bits -= here_bits;
-                if (state.have === 0) {
+                if (state2.have === 0) {
                   strm.msg = "invalid bit length repeat";
-                  state.mode = BAD;
+                  state2.mode = BAD;
                   break;
                 }
-                len = state.lens[state.have - 1];
+                len = state2.lens[state2.have - 1];
                 copy = 3 + (hold & 3);
                 hold >>>= 2;
                 bits -= 2;
@@ -7668,50 +7668,50 @@ var inflate$2 = (strm, flush) => {
                 hold >>>= 7;
                 bits -= 7;
               }
-              if (state.have + copy > state.nlen + state.ndist) {
+              if (state2.have + copy > state2.nlen + state2.ndist) {
                 strm.msg = "invalid bit length repeat";
-                state.mode = BAD;
+                state2.mode = BAD;
                 break;
               }
               while (copy--) {
-                state.lens[state.have++] = len;
+                state2.lens[state2.have++] = len;
               }
             }
           }
-          if (state.mode === BAD) {
+          if (state2.mode === BAD) {
             break;
           }
-          if (state.lens[256] === 0) {
+          if (state2.lens[256] === 0) {
             strm.msg = "invalid code -- missing end-of-block";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.lenbits = 9;
-          opts = { bits: state.lenbits };
-          ret = inftrees(LENS, state.lens, 0, state.nlen, state.lencode, 0, state.work, opts);
-          state.lenbits = opts.bits;
+          state2.lenbits = 9;
+          opts = { bits: state2.lenbits };
+          ret = inftrees(LENS, state2.lens, 0, state2.nlen, state2.lencode, 0, state2.work, opts);
+          state2.lenbits = opts.bits;
           if (ret) {
             strm.msg = "invalid literal/lengths set";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.distbits = 6;
-          state.distcode = state.distdyn;
-          opts = { bits: state.distbits };
-          ret = inftrees(DISTS, state.lens, state.nlen, state.ndist, state.distcode, 0, state.work, opts);
-          state.distbits = opts.bits;
+          state2.distbits = 6;
+          state2.distcode = state2.distdyn;
+          opts = { bits: state2.distbits };
+          ret = inftrees(DISTS, state2.lens, state2.nlen, state2.ndist, state2.distcode, 0, state2.work, opts);
+          state2.distbits = opts.bits;
           if (ret) {
             strm.msg = "invalid distances set";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.mode = LEN_;
+          state2.mode = LEN_;
           if (flush === Z_TREES) {
             break inf_leave;
           }
         /* falls through */
         case LEN_:
-          state.mode = LEN;
+          state2.mode = LEN;
         /* falls through */
         case LEN:
           if (have >= 6 && left >= 258) {
@@ -7719,8 +7719,8 @@ var inflate$2 = (strm, flush) => {
             strm.avail_out = left;
             strm.next_in = next;
             strm.avail_in = have;
-            state.hold = hold;
-            state.bits = bits;
+            state2.hold = hold;
+            state2.bits = bits;
             inffast(strm, _out);
             put = strm.next_out;
             output = strm.output;
@@ -7728,16 +7728,16 @@ var inflate$2 = (strm, flush) => {
             next = strm.next_in;
             input = strm.input;
             have = strm.avail_in;
-            hold = state.hold;
-            bits = state.bits;
-            if (state.mode === TYPE) {
-              state.back = -1;
+            hold = state2.hold;
+            bits = state2.bits;
+            if (state2.mode === TYPE) {
+              state2.back = -1;
             }
             break;
           }
-          state.back = 0;
+          state2.back = 0;
           for (; ; ) {
-            here = state.lencode[hold & (1 << state.lenbits) - 1];
+            here = state2.lencode[hold & (1 << state2.lenbits) - 1];
             here_bits = here >>> 24;
             here_op = here >>> 16 & 255;
             here_val = here & 65535;
@@ -7756,7 +7756,7 @@ var inflate$2 = (strm, flush) => {
             last_op = here_op;
             last_val = here_val;
             for (; ; ) {
-              here = state.lencode[last_val + ((hold & (1 << last_bits + last_op) - 1) >> last_bits)];
+              here = state2.lencode[last_val + ((hold & (1 << last_bits + last_op) - 1) >> last_bits)];
               here_bits = here >>> 24;
               here_op = here >>> 16 & 255;
               here_val = here & 65535;
@@ -7772,32 +7772,32 @@ var inflate$2 = (strm, flush) => {
             }
             hold >>>= last_bits;
             bits -= last_bits;
-            state.back += last_bits;
+            state2.back += last_bits;
           }
           hold >>>= here_bits;
           bits -= here_bits;
-          state.back += here_bits;
-          state.length = here_val;
+          state2.back += here_bits;
+          state2.length = here_val;
           if (here_op === 0) {
-            state.mode = LIT;
+            state2.mode = LIT;
             break;
           }
           if (here_op & 32) {
-            state.back = -1;
-            state.mode = TYPE;
+            state2.back = -1;
+            state2.mode = TYPE;
             break;
           }
           if (here_op & 64) {
             strm.msg = "invalid literal/length code";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.extra = here_op & 15;
-          state.mode = LENEXT;
+          state2.extra = here_op & 15;
+          state2.mode = LENEXT;
         /* falls through */
         case LENEXT:
-          if (state.extra) {
-            n = state.extra;
+          if (state2.extra) {
+            n = state2.extra;
             while (bits < n) {
               if (have === 0) {
                 break inf_leave;
@@ -7806,17 +7806,17 @@ var inflate$2 = (strm, flush) => {
               hold += input[next++] << bits;
               bits += 8;
             }
-            state.length += hold & (1 << state.extra) - 1;
-            hold >>>= state.extra;
-            bits -= state.extra;
-            state.back += state.extra;
+            state2.length += hold & (1 << state2.extra) - 1;
+            hold >>>= state2.extra;
+            bits -= state2.extra;
+            state2.back += state2.extra;
           }
-          state.was = state.length;
-          state.mode = DIST;
+          state2.was = state2.length;
+          state2.mode = DIST;
         /* falls through */
         case DIST:
           for (; ; ) {
-            here = state.distcode[hold & (1 << state.distbits) - 1];
+            here = state2.distcode[hold & (1 << state2.distbits) - 1];
             here_bits = here >>> 24;
             here_op = here >>> 16 & 255;
             here_val = here & 65535;
@@ -7835,7 +7835,7 @@ var inflate$2 = (strm, flush) => {
             last_op = here_op;
             last_val = here_val;
             for (; ; ) {
-              here = state.distcode[last_val + ((hold & (1 << last_bits + last_op) - 1) >> last_bits)];
+              here = state2.distcode[last_val + ((hold & (1 << last_bits + last_op) - 1) >> last_bits)];
               here_bits = here >>> 24;
               here_op = here >>> 16 & 255;
               here_val = here & 65535;
@@ -7851,23 +7851,23 @@ var inflate$2 = (strm, flush) => {
             }
             hold >>>= last_bits;
             bits -= last_bits;
-            state.back += last_bits;
+            state2.back += last_bits;
           }
           hold >>>= here_bits;
           bits -= here_bits;
-          state.back += here_bits;
+          state2.back += here_bits;
           if (here_op & 64) {
             strm.msg = "invalid distance code";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.offset = here_val;
-          state.extra = here_op & 15;
-          state.mode = DISTEXT;
+          state2.offset = here_val;
+          state2.extra = here_op & 15;
+          state2.mode = DISTEXT;
         /* falls through */
         case DISTEXT:
-          if (state.extra) {
-            n = state.extra;
+          if (state2.extra) {
+            n = state2.extra;
             while (bits < n) {
               if (have === 0) {
                 break inf_leave;
@@ -7876,69 +7876,69 @@ var inflate$2 = (strm, flush) => {
               hold += input[next++] << bits;
               bits += 8;
             }
-            state.offset += hold & (1 << state.extra) - 1;
-            hold >>>= state.extra;
-            bits -= state.extra;
-            state.back += state.extra;
+            state2.offset += hold & (1 << state2.extra) - 1;
+            hold >>>= state2.extra;
+            bits -= state2.extra;
+            state2.back += state2.extra;
           }
-          if (state.offset > state.dmax) {
+          if (state2.offset > state2.dmax) {
             strm.msg = "invalid distance too far back";
-            state.mode = BAD;
+            state2.mode = BAD;
             break;
           }
-          state.mode = MATCH;
+          state2.mode = MATCH;
         /* falls through */
         case MATCH:
           if (left === 0) {
             break inf_leave;
           }
           copy = _out - left;
-          if (state.offset > copy) {
-            copy = state.offset - copy;
-            if (copy > state.whave) {
-              if (state.sane) {
+          if (state2.offset > copy) {
+            copy = state2.offset - copy;
+            if (copy > state2.whave) {
+              if (state2.sane) {
                 strm.msg = "invalid distance too far back";
-                state.mode = BAD;
+                state2.mode = BAD;
                 break;
               }
             }
-            if (copy > state.wnext) {
-              copy -= state.wnext;
-              from = state.wsize - copy;
+            if (copy > state2.wnext) {
+              copy -= state2.wnext;
+              from = state2.wsize - copy;
             } else {
-              from = state.wnext - copy;
+              from = state2.wnext - copy;
             }
-            if (copy > state.length) {
-              copy = state.length;
+            if (copy > state2.length) {
+              copy = state2.length;
             }
-            from_source = state.window;
+            from_source = state2.window;
           } else {
             from_source = output;
-            from = put - state.offset;
-            copy = state.length;
+            from = put - state2.offset;
+            copy = state2.length;
           }
           if (copy > left) {
             copy = left;
           }
           left -= copy;
-          state.length -= copy;
+          state2.length -= copy;
           do {
             output[put++] = from_source[from++];
           } while (--copy);
-          if (state.length === 0) {
-            state.mode = LEN;
+          if (state2.length === 0) {
+            state2.mode = LEN;
           }
           break;
         case LIT:
           if (left === 0) {
             break inf_leave;
           }
-          output[put++] = state.length;
+          output[put++] = state2.length;
           left--;
-          state.mode = LEN;
+          state2.mode = LEN;
           break;
         case CHECK:
-          if (state.wrap) {
+          if (state2.wrap) {
             while (bits < 32) {
               if (have === 0) {
                 break inf_leave;
@@ -7949,24 +7949,24 @@ var inflate$2 = (strm, flush) => {
             }
             _out -= left;
             strm.total_out += _out;
-            state.total += _out;
-            if (state.wrap & 4 && _out) {
-              strm.adler = state.check = /*UPDATE_CHECK(state.check, put - _out, _out);*/
-              state.flags ? crc32_1(state.check, output, _out, put - _out) : adler32_1(state.check, output, _out, put - _out);
+            state2.total += _out;
+            if (state2.wrap & 4 && _out) {
+              strm.adler = state2.check = /*UPDATE_CHECK(state.check, put - _out, _out);*/
+              state2.flags ? crc32_1(state2.check, output, _out, put - _out) : adler32_1(state2.check, output, _out, put - _out);
             }
             _out = left;
-            if (state.wrap & 4 && (state.flags ? hold : zswap32(hold)) !== state.check) {
+            if (state2.wrap & 4 && (state2.flags ? hold : zswap32(hold)) !== state2.check) {
               strm.msg = "incorrect data check";
-              state.mode = BAD;
+              state2.mode = BAD;
               break;
             }
             hold = 0;
             bits = 0;
           }
-          state.mode = LENGTH;
+          state2.mode = LENGTH;
         /* falls through */
         case LENGTH:
-          if (state.wrap && state.flags) {
+          if (state2.wrap && state2.flags) {
             while (bits < 32) {
               if (have === 0) {
                 break inf_leave;
@@ -7975,15 +7975,15 @@ var inflate$2 = (strm, flush) => {
               hold += input[next++] << bits;
               bits += 8;
             }
-            if (state.wrap & 4 && hold !== (state.total & 4294967295)) {
+            if (state2.wrap & 4 && hold !== (state2.total & 4294967295)) {
               strm.msg = "incorrect length check";
-              state.mode = BAD;
+              state2.mode = BAD;
               break;
             }
             hold = 0;
             bits = 0;
           }
-          state.mode = DONE;
+          state2.mode = DONE;
         /* falls through */
         case DONE:
           ret = Z_STREAM_END$1;
@@ -8003,21 +8003,21 @@ var inflate$2 = (strm, flush) => {
   strm.avail_out = left;
   strm.next_in = next;
   strm.avail_in = have;
-  state.hold = hold;
-  state.bits = bits;
-  if (state.wsize || _out !== strm.avail_out && state.mode < BAD && (state.mode < CHECK || flush !== Z_FINISH$1)) {
+  state2.hold = hold;
+  state2.bits = bits;
+  if (state2.wsize || _out !== strm.avail_out && state2.mode < BAD && (state2.mode < CHECK || flush !== Z_FINISH$1)) {
     if (updatewindow(strm, strm.output, strm.next_out, _out - strm.avail_out)) ;
   }
   _in -= strm.avail_in;
   _out -= strm.avail_out;
   strm.total_in += _in;
   strm.total_out += _out;
-  state.total += _out;
-  if (state.wrap & 4 && _out) {
-    strm.adler = state.check = /*UPDATE_CHECK(state.check, strm.next_out - _out, _out);*/
-    state.flags ? crc32_1(state.check, output, _out, strm.next_out - _out) : adler32_1(state.check, output, _out, strm.next_out - _out);
+  state2.total += _out;
+  if (state2.wrap & 4 && _out) {
+    strm.adler = state2.check = /*UPDATE_CHECK(state.check, strm.next_out - _out, _out);*/
+    state2.flags ? crc32_1(state2.check, output, _out, strm.next_out - _out) : adler32_1(state2.check, output, _out, strm.next_out - _out);
   }
-  strm.data_type = state.bits + (state.last ? 64 : 0) + (state.mode === TYPE ? 128 : 0) + (state.mode === LEN_ || state.mode === COPY_ ? 256 : 0);
+  strm.data_type = state2.bits + (state2.last ? 64 : 0) + (state2.mode === TYPE ? 128 : 0) + (state2.mode === LEN_ || state2.mode === COPY_ ? 256 : 0);
   if ((_in === 0 && _out === 0 || flush === Z_FINISH$1) && ret === Z_OK$1) {
     ret = Z_BUF_ERROR$1;
   }
@@ -8027,9 +8027,9 @@ var inflateEnd = (strm) => {
   if (inflateStateCheck(strm)) {
     return Z_STREAM_ERROR$1;
   }
-  let state = strm.state;
-  if (state.window) {
-    state.window = null;
+  let state2 = strm.state;
+  if (state2.window) {
+    state2.window = null;
   }
   strm.state = null;
   return Z_OK$1;
@@ -8038,39 +8038,39 @@ var inflateGetHeader = (strm, head) => {
   if (inflateStateCheck(strm)) {
     return Z_STREAM_ERROR$1;
   }
-  const state = strm.state;
-  if ((state.wrap & 2) === 0) {
+  const state2 = strm.state;
+  if ((state2.wrap & 2) === 0) {
     return Z_STREAM_ERROR$1;
   }
-  state.head = head;
+  state2.head = head;
   head.done = false;
   return Z_OK$1;
 };
 var inflateSetDictionary = (strm, dictionary) => {
   const dictLength = dictionary.length;
-  let state;
+  let state2;
   let dictid;
   let ret;
   if (inflateStateCheck(strm)) {
     return Z_STREAM_ERROR$1;
   }
-  state = strm.state;
-  if (state.wrap !== 0 && state.mode !== DICT) {
+  state2 = strm.state;
+  if (state2.wrap !== 0 && state2.mode !== DICT) {
     return Z_STREAM_ERROR$1;
   }
-  if (state.mode === DICT) {
+  if (state2.mode === DICT) {
     dictid = 1;
     dictid = adler32_1(dictid, dictionary, dictLength, 0);
-    if (dictid !== state.check) {
+    if (dictid !== state2.check) {
       return Z_DATA_ERROR$1;
     }
   }
   ret = updatewindow(strm, dictionary, dictLength, dictLength);
   if (ret) {
-    state.mode = MEM;
+    state2.mode = MEM;
     return Z_MEM_ERROR$1;
   }
-  state.havedict = 1;
+  state2.havedict = 1;
   return Z_OK$1;
 };
 var inflateReset_1 = inflateReset;
@@ -8641,12 +8641,12 @@ function sumMD5(data) {
 }
 
 // src/vendor/openfanqie/sign/gorgon.js
-function rc4Gorgon(data, key) {
+function rc4Gorgon(data, key2) {
   const s = new Uint8Array(256);
   for (let i2 = 0; i2 < 256; i2++) s[i2] = i2;
   let j = 0;
   for (let i2 = 0; i2 < 256; i2++) {
-    j = j + s[i2] + key[i2 % key.length] & 255;
+    j = j + s[i2] + key2[i2 % key2.length] & 255;
     s[i2] = s[j];
   }
   const out = import_buffer.Buffer.alloc(data.length);
@@ -8674,7 +8674,7 @@ function xGorgon(query, body, hasBody, khronos, random) {
     be32(khronos >>> 0)
   ]);
   const r = random >>> 0;
-  const key = import_buffer.Buffer.from([
+  const key2 = import_buffer.Buffer.from([
     74,
     64,
     22,
@@ -8684,7 +8684,7 @@ function xGorgon(query, body, hasBody, khronos, random) {
     1,
     r & 255
   ]);
-  const out = rc4Gorgon(input, key);
+  const out = rc4Gorgon(input, key2);
   const n = out.length;
   for (let i = 0; i < n; i++) {
     const value = out[i];
@@ -8773,7 +8773,7 @@ function xorBytes(a, b) {
   for (let i = 0; i < out.length; i++) out[i] ^= b[i % b.length];
   return out;
 }
-function expandAES(key, word) {
+function expandAES(key2, word) {
   const init = aesInitWord[word] >>> 0;
   const all = sbox();
   const box = all.subarray(word * 256, word * 256 + 256);
@@ -8782,7 +8782,7 @@ function expandAES(key, word) {
   const initial = import_buffer.Buffer.alloc(16);
   for (let i = 0; i < 4; i++) le.copy(initial, i * 4);
   const expanded = import_buffer.Buffer.alloc(48);
-  for (let i = 0; i < 16; i++) expanded[i] = initial[i] ^ key[i];
+  for (let i = 0; i < 16; i++) expanded[i] = initial[i] ^ key2[i];
   let rounds = 8;
   for (let i = 4; i < 12; i++) {
     const at = 4 * (i - 1);
@@ -8809,31 +8809,31 @@ function expandAES(key, word) {
   }
   return keys;
 }
-function addCon(state, keys, con2) {
+function addCon(state2, keys, con2) {
   for (let i = 0; i < 4; i++) {
     for (let j = 0; j < 4; j++) {
-      state[i][j] ^= keys[i][con2[j]];
+      state2[i][j] ^= keys[i][con2[j]];
     }
   }
 }
-function sub(a, state) {
+function sub(a, state2) {
   for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) state[i][j] = a.box[state[i][j]];
+    for (let j = 0; j < 4; j++) state2[i][j] = a.box[state2[i][j]];
   }
-  const old = state.map((row) => row.slice());
-  for (let i = 0; i < 4; i++) state[i] = old[a.con2[i]].slice();
+  const old = state2.map((row) => row.slice());
+  for (let i = 0; i < 4; i++) state2[i] = old[a.con2[i]].slice();
 }
-function shift(a, state) {
+function shift(a, state2) {
   const flat = new Array(16);
   for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) flat[i * 4 + j] = state[i][j];
+    for (let j = 0; j < 4; j++) flat[i * 4 + j] = state2[i][j];
   }
-  for (let i = 0; i < 16; i++) state[i / 4 | 0][i % 4] = flat[a.order[i]];
+  for (let i = 0; i < 16; i++) state2[i / 4 | 0][i % 4] = flat[a.order[i]];
 }
-function shiftCon(state, con2) {
-  const old = state.map((row) => row.slice());
+function shiftCon(state2, con2) {
+  const old = state2.map((row) => row.slice());
   for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) state[i][j] = old[i][con2[j]];
+    for (let j = 0; j < 4; j++) state2[i][j] = old[i][con2[j]];
   }
 }
 function xt(x) {
@@ -8841,49 +8841,49 @@ function xt(x) {
   if ((x & 128) !== 0) v ^= 27;
   return v;
 }
-function mixColumns(state) {
+function mixColumns(state2) {
   for (let i = 0; i < 4; i++) {
-    const t = state[0][i] ^ state[1][i] ^ state[2][i] ^ state[3][i];
-    const u = state[0][i];
-    state[0][i] ^= t ^ xt(state[0][i] ^ state[1][i]);
-    state[1][i] ^= t ^ xt(state[1][i] ^ state[2][i]);
-    state[2][i] ^= t ^ xt(state[2][i] ^ state[3][i]);
-    state[3][i] ^= t ^ xt(state[3][i] ^ u);
+    const t = state2[0][i] ^ state2[1][i] ^ state2[2][i] ^ state2[3][i];
+    const u = state2[0][i];
+    state2[0][i] ^= t ^ xt(state2[0][i] ^ state2[1][i]);
+    state2[1][i] ^= t ^ xt(state2[1][i] ^ state2[2][i]);
+    state2[2][i] ^= t ^ xt(state2[2][i] ^ state2[3][i]);
+    state2[3][i] ^= t ^ xt(state2[3][i] ^ u);
   }
 }
 function block(a, value) {
-  const state = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  const state2 = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
   for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) state[i][j] = value[i * 4 + j];
+    for (let j = 0; j < 4; j++) state2[i][j] = value[i * 4 + j];
   }
   const keys = a.keys;
-  addCon(state, keys.slice(0, 4), a.con2);
+  addCon(state2, keys.slice(0, 4), a.con2);
   for (let i = 1; i < 3; i++) {
-    sub(a, state);
-    shift(a, state);
+    sub(a, state2);
+    shift(a, state2);
     if (i === 1) {
-      shiftCon(state, a.con2);
-      mixColumns(state);
+      shiftCon(state2, a.con2);
+      mixColumns(state2);
     }
-    addCon(state, keys.slice(i * 4, i * 4 + 4), a.con2);
+    addCon(state2, keys.slice(i * 4, i * 4 + 4), a.con2);
   }
   for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) state[i][j] ^= keys[4 + i][j];
+    for (let j = 0; j < 4; j++) state2[i][j] ^= keys[4 + i][j];
   }
   const out = import_buffer.Buffer.alloc(16);
   for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) out[i * 4 + j] = state[i][j];
+    for (let j = 0; j < 4; j++) out[i * 4 + j] = state2[i][j];
   }
   return out;
 }
-function newAESV3(key, khronos) {
+function newAESV3(key2, khronos) {
   const word = khronos & 3;
   const all = sbox();
   return {
     box: all.subarray(word * 256, word * 256 + 256),
     con2: aesCon2[word],
     order: aesOrder[word],
-    keys: expandAES(key, word)
+    keys: expandAES(key2, word)
   };
 }
 function aesEncrypt(data, iv, khronos) {
@@ -9037,24 +9037,24 @@ function expandWords(data) {
   }
   return di;
 }
-function mixRounds(state, rounds, di, tt, ivV1) {
+function mixRounds(state2, rounds, di, tt, ivV1) {
   for (let i = 0; i < rounds[0]; i++) {
     const base = ivV1 + i >>> 0;
     const w = di[base & 127];
     const idx = (k) => rounds[k];
-    const n1 = ((state[idx(3)] ^ state[idx(4)]) & state[idx(1)] ^ state[idx(3)]) >>> 0;
-    const n2 = (rol32(state[idx(1)], 26) ^ rol32(state[idx(1)], 21) ^ rol32(state[idx(1)], 7)) >>> 0;
-    const n4 = w + n1 + n2 + tt[base & 63] + state[idx(5)] >>> 0;
-    const n5 = (rol32(state[idx(2)], 30) ^ rol32(state[idx(2)], 19) ^ rol32(state[idx(2)], 10)) >>> 0;
-    const n6 = (state[idx(2)] & state[idx(6)] | (state[idx(2)] | state[idx(6)]) & state[idx(7)]) >>> 0;
+    const n1 = ((state2[idx(3)] ^ state2[idx(4)]) & state2[idx(1)] ^ state2[idx(3)]) >>> 0;
+    const n2 = (rol32(state2[idx(1)], 26) ^ rol32(state2[idx(1)], 21) ^ rol32(state2[idx(1)], 7)) >>> 0;
+    const n4 = w + n1 + n2 + tt[base & 63] + state2[idx(5)] >>> 0;
+    const n5 = (rol32(state2[idx(2)], 30) ^ rol32(state2[idx(2)], 19) ^ rol32(state2[idx(2)], 10)) >>> 0;
+    const n6 = (state2[idx(2)] & state2[idx(6)] | (state2[idx(2)] | state2[idx(6)]) & state2[idx(7)]) >>> 0;
     const n7 = n5 + n6 >>> 0;
-    const old = state[idx(9)];
-    const last = state[state.length - 1];
-    state = [last, ...state.slice(0, -1)];
-    state[idx(10)] = n7 + n4 >>> 0;
-    state[idx(8)] = old + n4 >>> 0;
+    const old = state2[idx(9)];
+    const last = state2[state2.length - 1];
+    state2 = [last, ...state2.slice(0, -1)];
+    state2[idx(10)] = n7 + n4 >>> 0;
+    state2[idx(8)] = old + n4 >>> 0;
   }
-  return state;
+  return state2;
 }
 function branch0F13(querySM3, bodyMD5, ts, khronos, ivV0) {
   const ivV1 = branch0IV[Math.min(ivV0, branch0IV.length - 1)] >>> 0;
@@ -9296,13 +9296,13 @@ function sm3(msg) {
 }
 
 // src/vendor/openfanqie/sign/medusa.js
-function xmxor(data, key) {
+function xmxor(data, key2) {
   const n = data.length;
   const encoded = import_buffer.Buffer.alloc(n);
   for (let i = 0; i < n; i++) {
     const at = i * 4 & 28;
-    const d0 = key[at];
-    const d1 = key[at + 1];
+    const d0 = key2[at];
+    const d1 = key2[at + 1];
     let d2 = ((data[i] << 4 | data[i] >> 4) & 255) + d0 & 255;
     d2 = ~d2 & 255 ^ d1;
     d2 = (d2 << 3 | d2 >> 5) & 255;
@@ -9584,12 +9584,12 @@ function le64(value) {
   b.writeBigUInt64LE(BigInt.asUintN(64, BigInt(value)), 0);
   return b;
 }
-function aesCbcEncrypt(plain, key, iv) {
-  const c = createCipheriv(key.length === 32 ? "aes-256-cbc" : "aes-128-cbc", key, iv);
+function aesCbcEncrypt(plain, key2, iv) {
+  const c = createCipheriv(key2.length === 32 ? "aes-256-cbc" : "aes-128-cbc", key2, iv);
   return import_buffer.Buffer.concat([c.update(plain), c.final()]);
 }
-function aesCbcDecrypt(ct, key, iv) {
-  const d = createDecipheriv(key.length === 32 ? "aes-256-cbc" : "aes-128-cbc", key, iv);
+function aesCbcDecrypt(ct, key2, iv) {
+  const d = createDecipheriv(key2.length === 32 ? "aes-256-cbc" : "aes-128-cbc", key2, iv);
   return import_buffer.Buffer.concat([d.update(ct), d.final()]);
 }
 function buildRegisterKeyContent(deviceId, userId) {
@@ -10086,12 +10086,12 @@ ensureKey_fn = async function(version) {
   }
   __privateGet(this, _keyTried).add(version);
   try {
-    const key = await this.registerContentKey("0", 0);
-    return key.keyHex;
+    const key2 = await this.registerContentKey("0", 0);
+    return key2.keyHex;
   } catch (err2) {
     if (version !== 0) {
-      const key = await this.registerContentKey("0", version);
-      return key.keyHex;
+      const key2 = await this.registerContentKey("0", version);
+      return key2.keyHex;
     }
     throw err2;
   }
@@ -10155,6 +10155,9 @@ function estimatedLRC(paragraphs, durationMs) {
   }).join("\n");
 }
 
+// src/listening.js
+init_buffer_global();
+
 // src/web.js
 init_buffer_global();
 var ORIGIN = "https://fanqienovel.com";
@@ -10185,7 +10188,7 @@ async function webFetch(path, { query = [], body, auth = true, allowEmpty = fals
   const cookie = String(host.storage.get(COOKIE_KEY) || "");
   if (!cookie && auth) throw failure("signIn", "\u8BF7\u5148\u767B\u5F55\u756A\u8304\u8D26\u53F7");
   const url = new URL(ORIGIN + path);
-  for (const [key, value] of query) url.searchParams.set(key, String(value));
+  for (const [key2, value] of query) url.searchParams.set(key2, String(value));
   const headers = {
     origin: ORIGIN,
     referer,
@@ -10210,7 +10213,7 @@ async function webFetch(path, { query = [], body, auth = true, allowEmpty = fals
   if (!raw && !allowEmpty) throw failure("unavailable", "\u756A\u8304\u63A5\u53E3\u6CA1\u6709\u8FD4\u56DE JSON");
   let data;
   try {
-    data = raw ? JSON.parse(raw) : {};
+    data = raw ? JSON.parse(raw.replace(/("(?:id|user_id|item_id|book_id)"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"')) : {};
   } catch {
     throw failure("unavailable", "\u756A\u8304\u63A5\u53E3\u6CA1\u6709\u8FD4\u56DE JSON");
   }
@@ -10226,18 +10229,23 @@ async function signIn() {
     until: ["sessionid"],
     userAgent: UA
   });
+  host.storage.remove("fanqie.user");
   host.storage.set(COOKIE_KEY, cookie);
   return account();
 }
 async function signOut() {
   host.storage.remove(COOKIE_KEY);
+  host.storage.remove("fanqie.user");
 }
 async function account() {
   if (!signedIn()) return null;
   try {
+    const session = host.storage.get(COOKIE_KEY);
     const user = await webFetch("/api/user/info/v2");
+    const id = String(user.id || user.user_id || "fanqie");
+    if (session === host.storage.get(COOKIE_KEY) && /^\d{1,24}$/.test(id) && id !== "0") host.storage.set("fanqie.user", id);
     return {
-      id: String(user.id || user.user_id || "fanqie"),
+      id,
       name: user.name || user.user_name || "\u756A\u8304\u8D26\u53F7",
       imageUrl: user.avatar || user.avatar_url || "",
       page: "shelf"
@@ -10362,6 +10370,174 @@ async function addBookComment(bookId, text2) {
     allowEmpty: true,
     referer: ORIGIN + "/"
   });
+}
+
+// src/listening.js
+var legacyKey = "fanqie.progress";
+var isolated = "fanqie.listening.isolated";
+var number = /^\d{1,24}$/;
+function listener() {
+  if (!signedIn()) return "guest";
+  const id = host.storage.get("fanqie.user");
+  return number.test(id) && String(id) !== "0" ? String(id) : "";
+}
+function key() {
+  return "fanqie.listening." + listener();
+}
+function state() {
+  return host.storage.get(key()) || {};
+}
+function linked() {
+  return Boolean(listener() && state().enabled);
+}
+function progressKey() {
+  if (!host.storage.get(isolated)) return legacyKey;
+  return listener() ? key() + ".history" : "";
+}
+function progressData() {
+  const name = progressKey();
+  return name && host.storage.get(name) || { books: {}, order: [] };
+}
+function union(marks) {
+  const clock = {};
+  for (const m of marks) {
+    for (const id of Object.keys(m.clock)) clock[id] = Math.max(clock[id] || 0, m.clock[id]);
+  }
+  return clock;
+}
+function revise(device, mark, parents) {
+  const clock = union(parents);
+  clock[device] = (clock[device] || 0) + 1;
+  return { ...mark, device, clock };
+}
+function same(a, b) {
+  return a.chapter === b.chapter && a.positionMs === b.positionMs;
+}
+function merge(marks) {
+  const covers = (a, b) => Object.keys(b.clock).every((id) => a.clock[id] >= b.clock[id]);
+  const heads = marks.filter((m, i) => !marks.some((other, j) => i !== j && covers(other, m) && (j < i || !covers(m, other))));
+  const out = [];
+  for (const m of heads) {
+    const at = out.findIndex((item) => same(item, m));
+    if (at < 0) out.push(m);
+    else {
+      const old = out[at];
+      out[at] = { ...old.updated >= m.updated ? old : m, clock: union([old, m]) };
+    }
+  }
+  return out;
+}
+function record(s, book, entry) {
+  const parents = s.marks[book] || [];
+  const next = {
+    chapter: String(entry.itemId),
+    positionMs: Number(entry.position) || 0,
+    durationMs: Number(entry.measured) || 0,
+    tone: String(entry.tone || "0"),
+    updated: entry.at || Date.now()
+  };
+  if (!number.test(book) || !number.test(next.chapter) || !number.test(next.tone)) return;
+  const old = parents[0];
+  if (old && same(old, next) && old.tone === next.tone) return;
+  s.marks[book] = merge([revise(s.device, next, parents.slice(0, 1)), ...parents.slice(1)]);
+}
+function receive(data, book, m) {
+  const old = data.books[book] || {};
+  const current2 = old.itemId === m.chapter;
+  data.books[book] = {
+    ...old,
+    itemId: m.chapter,
+    title: current2 ? old.title : "",
+    index: current2 ? old.index : -1,
+    position: m.positionMs,
+    measured: m.durationMs,
+    duration: m.durationMs,
+    tone: m.tone,
+    at: m.updated
+  };
+}
+function updateListening(req) {
+  const user = listener();
+  const legacy = host.storage.get(legacyKey);
+  const count = host.storage.get(isolated) ? 0 : Object.keys(legacy?.books || {}).length;
+  let s = state();
+  if (req.op === "status") {
+    return {
+      user,
+      legacy: count,
+      binding: s.enabled ? s.binding : "",
+      last: s.last || 0,
+      conflicts: conflicts(s),
+      device: s.device || ""
+    };
+  }
+  if (!user || req.user !== user) throw new Error("\u542C\u4E66\u8D26\u53F7\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u8BD5");
+  if (req.op === "disable") {
+    host.storage.set(key(), { ...s, enabled: false });
+    return updateListening({ op: "status" });
+  }
+  if (req.op === "enable") {
+    if (!req.binding || count && !["keep", "import"].includes(req.legacy)) throw new Error("\u8BF7\u5148\u9009\u62E9\u65E7\u8BB0\u5F55\u5F52\u5C5E");
+    host.storage.set(isolated, true);
+    if (count && req.legacy === "import") host.storage.set(progressKey(), legacy);
+    if (req.binding !== s.binding) {
+      s = { device: host.crypto.randomHex().slice(0, 32), binding: req.binding, marks: {} };
+    }
+    s.enabled = true;
+    const data = progressData();
+    for (const book of Object.keys(data.books)) record(s, book, data.books[book]);
+  } else {
+    if (!s.enabled || req.binding !== s.binding) throw new Error("\u540C\u6B65\u8BBE\u7F6E\u5DF2\u53D8\u66F4");
+    const data = progressData();
+    if (req.op === "save") {
+      const { book, entry } = req;
+      record(s, book, entry);
+      data.books[book] = entry;
+    } else if (req.op === "choose") {
+      const options = s.marks[req.book] || [];
+      const m = options.find((item) => item.device === req.device && item.updated === req.updated);
+      if (!m || options.length < 2) throw new Error("\u8FDB\u5EA6\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+      const selected = revise(s.device, { ...m, updated: Date.now() }, options);
+      s.marks[req.book] = [selected];
+      receive(data, req.book, selected);
+    } else if (req.op === "merge") {
+      const incoming = {};
+      for (const file of req.files || []) {
+        for (const book of Object.keys(file.books)) (incoming[book] || (incoming[book] = [])).push(file.books[book]);
+      }
+      for (const book of Object.keys(incoming)) {
+        const old = s.marks[book] || [];
+        const heads = merge([...old, ...incoming[book]]);
+        if (req.playing === book && heads[0] !== old[0]) continue;
+        s.marks[book] = heads;
+        if (heads[0] !== old[0]) receive(data, book, heads[0]);
+      }
+    } else if (req.op === "done") {
+      s.last = Date.now();
+    } else throw new Error("\u672A\u77E5\u8FDB\u5EA6\u64CD\u4F5C");
+    if (req.op !== "done") {
+      data.order = Object.keys(data.books).sort((a, b) => data.books[b].at - data.books[a].at).slice(0, 20);
+      host.storage.set(progressKey(), data);
+    }
+  }
+  host.storage.set(key(), s);
+  const result = updateListening({ op: "status" });
+  if (req.op === "merge") {
+    const books = {};
+    for (const book of Object.keys(s.marks)) {
+      const own = s.marks[book].find((m) => m.device === s.device);
+      if (own) books[book] = own;
+    }
+    result.file = { device: s.device, books };
+  }
+  return result;
+}
+function conflicts(s) {
+  const out = {};
+  if (s.enabled) {
+    for (const book of Object.keys(s.marks)) if (s.marks[book].length > 1) out[book] = s.marks[book];
+  }
+  return out;
 }
 
 // src/index.js
@@ -10498,19 +10674,20 @@ function toEpisode(bookId, chapter, show2, description) {
     album: { name: show2.name, imageUrl: show2.imageUrl }
   };
 }
-var PROGRESS_KEY = "fanqie.progress";
 var PROGRESS_LIMIT = 20;
 var showMetas = /* @__PURE__ */ new Map();
 function readProgress() {
-  const data = host.storage.get(PROGRESS_KEY);
+  const data = progressData();
   const books = data && typeof data.books === "object" ? data.books : {};
   const order = Array.isArray(data && data.order) ? data.order.map(String).filter((id) => books[id]) : [];
   return { books, order };
 }
 function writeProgress(books, order) {
-  host.storage.set(PROGRESS_KEY, { books, order: order.slice(0, PROGRESS_LIMIT) });
+  const key2 = progressKey();
+  if (key2) host.storage.set(key2, { books, order: order.slice(0, PROGRESS_LIMIT) });
 }
 async function saveProgress({ bookId, itemId, position, duration, finished }) {
+  const owner = progressKey();
   const progress2 = readProgress();
   const old = progress2.books[bookId] || {};
   let chapters = null;
@@ -10543,6 +10720,7 @@ async function saveProgress({ bookId, itemId, position, duration, finished }) {
     at: Date.now()
   };
   progress2.books[bookId] = entry;
+  if (linked() || owner !== progressKey()) return entry;
   writeProgress(progress2.books, [bookId, ...progress2.order.filter((id) => id !== bookId)]);
   return entry;
 }
@@ -10612,12 +10790,87 @@ function mergeTracks(local, remote) {
   }
   return [...byBook.values()].sort((a, b) => Number(b.at) - Number(a.at));
 }
+async function syncedTracks() {
+  const user = listener();
+  const { conflicts: conflicts2 } = updateListening({ op: "status" });
+  const tracks = continueTracks();
+  for (let i = 0; i < tracks.length; i += 4) {
+    await Promise.all(tracks.slice(i, i + 4).map(async (track) => {
+      const { bookId, itemId } = parseEpisodeId(track.id);
+      track.resume = true;
+      if (!track.album.name || track.name === "\u7EE7\u7EED\u6536\u542C") {
+        const cat = readyCatalogues.get(bookId) || await catalogueOf(bookId).catch(() => null);
+        const chapter = cat?.chapters.find((ch) => String(ch.itemId) === itemId);
+        track.album = { name: cat?.book?.title || bookId, imageUrl: cat?.book?.coverUrl || "" };
+        track.name = chapter?.title || itemId;
+      }
+      if (conflicts2[bookId]) track.name += " \xB7 \u8BF7\u9009\u62E9\u8FDB\u5EA6";
+    }));
+    if (user !== listener()) return [];
+  }
+  return tracks;
+}
+function listening(req) {
+  if (req.op !== "checkpoint" && req.op !== "resume") return updateListening(req);
+  const status = updateListening({ op: "status" });
+  if (!req.user || status.user !== req.user || !status.binding || status.binding !== req.binding)
+    throw new Error("\u542C\u4E66\u8D26\u53F7\u6216\u76EE\u5F55\u5DF2\u53D8\u66F4");
+  const { bookId, itemId } = parseEpisodeId(req.id);
+  const old = readProgress().books[bookId] || {};
+  const cat = readyCatalogues.get(bookId);
+  const chapters = cat?.chapters || [];
+  const audio = playingAudio.get(req.id);
+  if (req.op === "resume") {
+    if (!old.itemId || status.conflicts[bookId]) return status;
+    const at = chapters.findIndex((ch) => String(ch.itemId) === old.itemId);
+    if (cat && at < 0) return { ...status, missing: true };
+    const show2 = {
+      name: cat?.book?.title || old.bookName || bookId,
+      imageUrl: cat?.book?.coverUrl || old.cover,
+      publisher: cat?.book?.author || ""
+    };
+    const list = at < 0 ? [{ itemId: old.itemId, title: old.title || old.itemId }] : chapters.slice(at, at + PAGE_SIZE);
+    status.queue = list.map((ch) => toEpisode(bookId, ch, show2, old.intro));
+    status.queue[0].startAt = old.position;
+    status.queue[0].duration = old.measured || status.queue[0].duration;
+    status.tone = old.tone || "0";
+    return status;
+  }
+  const index = chapters.findIndex((ch) => String(ch.itemId) === itemId);
+  const next = req.reason === "finish" && index >= 0 && chapters[index + 1];
+  const chapter = next || chapters[index];
+  const duration = next ? 0 : req.duration || audio?.duration || old.itemId === itemId && old.measured || 0;
+  const tone = audio?.tone || toneSetting(bookId);
+  let position = next ? 0 : Math.max(0, req.position || 0);
+  const fallback = req.reason === "start" && !next && audio && tone !== toneSetting(bookId);
+  if (fallback && old.itemId === itemId && old.measured && duration && position > 0)
+    position = Math.round(position / old.measured * duration);
+  const entry = {
+    itemId: next ? String(next.itemId) : itemId,
+    index: next ? index + 1 : index,
+    title: chapter?.title || req.name || itemId,
+    bookName: cat?.book?.title || req.album || old.bookName || bookId,
+    cover: cat?.book?.coverUrl || old.cover || "",
+    intro: old.intro || "",
+    position,
+    duration,
+    measured: duration,
+    tone,
+    at: Date.now()
+  };
+  const answer = updateListening({ ...req, op: "save", book: bookId, entry });
+  if (fallback) {
+    answer.fallback = true;
+    answer.position = position;
+  }
+  return answer;
+}
 function continueTracks() {
   const { books, order } = readProgress();
   return order.map((bookId) => {
     const entry = books[bookId];
     if (!entry || !entry.itemId) return null;
-    if (!entry.title && !entry.bookName) return null;
+    if (!entry.title && !entry.bookName && !linked()) return null;
     return {
       id: episodeId(bookId, entry.itemId),
       name: entry.title || "\u7EE7\u7EED\u6536\u542C",
@@ -10634,6 +10887,7 @@ function continueTracks() {
 }
 function shelfProgressText(book) {
   const local = readProgress().books[String(book.book_id)];
+  if (linked()) return local ? "\u542C\u5230 " + (local.title || local.itemId) + " \xB7 " + clockText(local.position) : "";
   const serverAt = Number(book.progress && book.progress.read_timestamp) * 1e3 || 0;
   const chapter = book.item_show_title || book.title || "";
   if (local && Number(local.index) >= 0 && Number(local.at) >= serverAt) {
@@ -10756,7 +11010,8 @@ async function browse({ page }) {
   }
   if (page === "history") {
     let tracks = continueTracks();
-    if (signedIn()) {
+    if (linked()) tracks = await syncedTracks();
+    else if (signedIn()) {
       try {
         tracks = mergeTracks(tracks, await progressTracks());
       } catch (err2) {
@@ -10790,10 +11045,14 @@ async function browse({ page }) {
     }
   }
   const sections = [];
+  if (linked()) {
+    const tracks = await syncedTracks();
+    if (tracks.length) sections.push({ title: "\u7EE7\u7EED\u6536\u542C", tracks, oneRow: true });
+  }
   const tabs = (await Promise.all(
     DISCOVER_TABS.map((tab) => discoverSection(tab, { oneRow: true }).catch(() => null))
   )).filter((section) => section && section.shows.length > 0);
-  if (tabs.length === 0) throw failure2("unavailable", "\u4E66\u57CE\u6682\u65F6\u6CA1\u6709\u8FD4\u56DE\u5185\u5BB9");
+  if (!tabs.length && !sections.length) throw failure2("unavailable", "\u4E66\u57CE\u6682\u65F6\u6CA1\u6709\u8FD4\u56DE\u5185\u5BB9");
   const rank2 = await rankSection({ oneRow: true }).catch(() => null);
   if (rank2 && rank2.shows.length > 0) tabs.push(rank2);
   sections.push(...tabs);
@@ -10854,14 +11113,16 @@ async function show({ id, offset }) {
   const [result, onShelf, progressRows] = await Promise.all([
     withClient((c) => c.catalog(bookId)),
     signedIn() ? shelfBookIds().catch(() => /* @__PURE__ */ new Set()) : /* @__PURE__ */ new Set(),
-    signedIn() ? recentProgress().catch(() => []) : []
+    signedIn() && !linked() ? recentProgress().catch(() => []) : []
   ]);
   catalogues.set(bookId, Promise.resolve(result));
+  readyCatalogues.set(bookId, result);
   const book = result.book || { bookId, title: "" };
   const heard = lastHeardOf(bookId, result.chapters, progressRows);
   const resumeChapter = heard ? result.chapters.find((item) => String(item.itemId) === heard.itemId) || null : null;
   const resumeAt = heard ? heard.position : 0;
-  const heardLine = resumeChapter ? [`\u4E0A\u6B21\u542C\u5230 ${resumeChapter.title || "\u8FD9\u4E00\u7AE0"}`, resumeAt > 0 ? clockText(resumeAt) : ""].filter(Boolean).join(" \xB7 ") : "";
+  const conflict = linked() && updateListening({ op: "status" }).conflicts[bookId];
+  const heardLine = conflict ? "\u591A\u53F0\u8BBE\u5907\u7684\u8FDB\u5EA6\u4E0D\u540C\uFF0C\u8BF7\u9009\u62E9\u7EED\u542C\u4F4D\u7F6E" : resumeChapter ? [`\u4E0A\u6B21\u542C\u5230 ${resumeChapter.title || "\u8FD9\u4E00\u7AE0"}`, resumeAt > 0 ? clockText(resumeAt) : ""].filter(Boolean).join(" \xB7 ") : "";
   const intro = showDescription(book);
   const meta = {
     id: bookId,
@@ -11039,9 +11300,13 @@ async function stream({ id, quality }) {
     if (tone === "0" || !err2 || String(err2.code) !== "101019") throw err2;
     tone = "0";
     info = await audioInfo(bookId, itemId, tone, q);
+    const saved = linked() && readProgress().books[bookId];
+    if (saved && saved.itemId === itemId && saved.position > 0 && !(saved.measured && info.duration))
+      throw failure2("unavailable", "\u4E0A\u6B21\u97F3\u8272\u4E0D\u53EF\u7528\uFF0C\u65E0\u6CD5\u5B9A\u4F4D\uFF0C\u5DF2\u4FDD\u7559\u539F\u8FDB\u5EA6");
   }
   const out = cachePath(bookId, itemId, `${tone}.${q}`);
   const result = await decryptOnce(info, out);
+  playingAudio.set(id, { tone, duration: Math.round(info.duration * 1e3) });
   return {
     url: fileURL(out),
     type: "m4a",
@@ -11301,35 +11566,35 @@ function stationState(id) {
   if (!stationCursors.has(id)) stationCursors.set(id, { page: 0, seen: /* @__PURE__ */ new Set() });
   return stationCursors.get(id);
 }
-async function stationPage(station, state) {
+async function stationPage(station, state2) {
   if (station.kind === "author") {
     const cat = await catalogueOf(station.bookId);
     const author = String(cat.book && cat.book.author || "");
     if (!author) return [];
     const result2 = await withClient(
-      (c) => c.search(author, { tab: SEARCH_TABS.audio, offset: state.page * 20, count: 20 })
+      (c) => c.search(author, { tab: SEARCH_TABS.audio, offset: state2.page * 20, count: 20 })
     );
-    state.page = (state.page + 1) % AUTHOR_PAGES;
-    if (state.page === 0) state.seen.clear();
+    state2.page = (state2.page + 1) % AUTHOR_PAGES;
+    if (state2.page === 0) state2.seen.clear();
     return result2.books || [];
   }
   const result = await withClient(
-    (c) => c.bookmall({ tabType: station.type, offset: 0, tabIndex: state.page })
+    (c) => c.bookmall({ tabType: station.type, offset: 0, tabIndex: state2.page })
   );
-  state.page = (state.page + 1) % STATION_PAGES;
-  if (state.page === 0) state.seen.clear();
+  state2.page = (state2.page + 1) % STATION_PAGES;
+  if (state2.page === 0) state2.seen.clear();
   return result.books;
 }
 async function stationNext({ id }) {
   const station = parseStation(id);
   if (!station) return [];
-  const state = stationState(String(id));
-  const books = await stationPage(station, state);
+  const state2 = stationState(String(id));
+  const books = await stationPage(station, state2);
   const targets = [];
   for (const book of books) {
     const bookId = String(book.bookId || book.book_id || "");
-    if (!bookId || state.seen.has(bookId)) continue;
-    state.seen.add(bookId);
+    if (!bookId || state2.seen.has(bookId)) continue;
+    state2.seen.add(bookId);
     targets.push(book);
   }
   return targets.map(stationTrack).filter(Boolean);
@@ -11344,9 +11609,14 @@ async function subscribeShow({ id, on }) {
   }
 }
 var catalogues = /* @__PURE__ */ new Map();
+var readyCatalogues = /* @__PURE__ */ new Map();
+var playingAudio = /* @__PURE__ */ new Map();
 function catalogueOf(bookId) {
   if (!catalogues.has(bookId)) {
-    const pending = withClient((c) => c.catalog(bookId)).catch((err2) => {
+    const pending = withClient((c) => c.catalog(bookId)).then((result) => {
+      readyCatalogues.set(bookId, result);
+      return result;
+    }).catch((err2) => {
       catalogues.delete(bookId);
       throw err2;
     });
@@ -11362,33 +11632,37 @@ async function reportBookProgress(bookId, itemId, position, duration) {
   try {
     const chapters = await chaptersOf(bookId);
     if (!chapters.some((chapter) => String(chapter.itemId) === String(itemId))) return;
+    if (linked()) return;
     await reportProgress(bookId, itemId, 0, positionToReadProgress(position, duration));
   } catch {
   }
 }
 async function played({ id }) {
+  if (linked()) return;
   const { bookId, itemId } = parseEpisodeId(id);
   const old = readProgress().books[bookId];
-  const same = old && String(old.itemId) === String(itemId);
-  const position = same ? Number(old.position) || 0 : 0;
-  const duration = same ? Number(old.duration) || 0 : 0;
+  const same2 = old && String(old.itemId) === String(itemId);
+  const position = same2 ? Number(old.position) || 0 : 0;
+  const duration = same2 ? Number(old.duration) || 0 : 0;
   await saveProgress({ bookId, itemId, position, duration, finished: false });
   await reportBookProgress(bookId, itemId, position, duration);
 }
 async function stopped({ id, heard, duration, position, finished }) {
+  if (linked()) return;
   const { bookId, itemId } = parseEpisodeId(id);
   const old = readProgress().books[bookId];
   const heardMs = Math.max(0, Number(heard) || 0);
   const end = Number(position);
   const at = Number.isFinite(end) && end >= 0 ? end : (Number(old && old.position) || 0) + heardMs;
-  const same = old && String(old.itemId) === String(itemId);
-  const keep = same && at === 0 && (Number(old.position) || 0) > 0;
+  const same2 = old && String(old.itemId) === String(itemId);
+  const keep = same2 && at === 0 && (Number(old.position) || 0) > 0;
   const after = keep ? Number(old.position) : at;
   const total = Math.max(Number(duration) || 0, Number(old && old.duration) || 0);
   await saveProgress({ bookId, itemId, position: after, duration, finished: Boolean(finished) });
   await reportBookProgress(bookId, itemId, after, total);
 }
 async function progress({ id, position }) {
+  if (linked()) return;
   const { bookId, itemId } = parseEpisodeId(id);
   const old = readProgress().books[bookId];
   if (!old || String(old.itemId) !== String(itemId)) return;
@@ -11409,6 +11683,7 @@ export {
   likeComment,
   likeEpisode,
   liked,
+  listening,
   lyrics,
   played,
   postComment,

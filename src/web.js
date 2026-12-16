@@ -78,7 +78,8 @@ async function webFetch(path, { query = [], body, auth = true, allowEmpty = fals
   if (!raw && !allowEmpty) throw failure('unavailable', '番茄接口没有返回 JSON');
   let data;
   try {
-    data = raw ? JSON.parse(raw) : {};
+    // 账号和书号可能超过 JS 安全整数，散列前须与安卓取得完全一致的十进制串。
+    data = raw ? JSON.parse(raw.replace(/("(?:id|user_id|item_id|book_id)"\s*:\s*)(\d{16,})(?=\s*[,}])/g, '$1"$2"')) : {};
   } catch {
     throw failure('unavailable', '番茄接口没有返回 JSON');
   }
@@ -98,20 +99,25 @@ export async function signIn() {
     until: ['sessionid'],
     userAgent: UA,
   });
+  host.storage.remove('fanqie.user');
   host.storage.set(COOKIE_KEY, cookie);
   return account();
 }
 
 export async function signOut() {
   host.storage.remove(COOKIE_KEY);
+  host.storage.remove('fanqie.user');
 }
 
 export async function account() {
   if (!signedIn()) return null;
   try {
+    const session = host.storage.get(COOKIE_KEY);
     const user = await webFetch('/api/user/info/v2');
+    const id = String(user.id || user.user_id || 'fanqie');
+    if (session === host.storage.get(COOKIE_KEY) && /^\d{1,24}$/.test(id) && id !== '0') host.storage.set('fanqie.user', id);
     return {
-      id: String(user.id || user.user_id || 'fanqie'),
+      id,
       name: user.name || user.user_name || '番茄账号',
       imageUrl: user.avatar || user.avatar_url || '',
       page: 'shelf',

@@ -204,6 +204,15 @@ test('stream falls back to the default tone when the book lacks it', async () =>
   });
   const result = await plugin.stream({ id: '9001-8001' });
   assert.match(result.url, /8001.0.high.lc.m4a$/);
+  const run = (op, extra = {}) => plugin.listening({ op, user: 'guest', binding: 'dav', id: '9001-8001', ...extra });
+  run('enable');
+  const device = 'a'.repeat(32);
+  const imported = { device, chapter: '8001', tone: '12', positionMs: 30000, durationMs: 120000, updated: 7, clock: { [device]: 1 } };
+  run('merge', { files: [{ device, books: { '9001': imported } }] });
+  const start = run('checkpoint', { reason: 'start', position: 30000, duration: 100000 });
+  assert.equal(start.position, 25000);
+  assert.equal(start.fallback, true);
+  assert.equal(run('resume').tone, '0');
 });
 
 test('show marks the chapter last heard and starts it where it was', async () => {
@@ -482,6 +491,67 @@ test('signIn keeps the web cookie and answers the account', async () => {
   assert.equal(host.storage.get('fanqie.web.cookie'), WEB_COOKIE);
 });
 
+test('listening keeps long user IDs, scopes migration and stops official updates', async () => {
+  const host = signedHost();
+  host.storage.set('fanqie.progress', { books: { '9001': { itemId: '8001', position: 7500, title: '第一章' } }, order: ['9001'] });
+  const calls = [];
+  const plugin = await load(host, async (url) => {
+    calls.push(String(url));
+    return new Response('{"code":0,"data":{"id":7321234567891234567}}');
+  });
+  const user = (await plugin.account()).id;
+  assert.equal(user, '7321234567891234567');
+  const run = (op, extra = {}) => plugin.listening({ op, user, binding: 'dav', ...extra });
+  assert.equal(run('status').legacy, 1);
+  assert.throws(() => run('enable'));
+  run('enable', { legacy: 'import' });
+  assert.equal(run('resume', { id: '9001-8001' }).queue[0].startAt, 7500);
+  run('checkpoint', { id: '9001-8001', position: 0, reason: 'seek' });
+  await plugin.played({ id: '9001-8001' });
+  await plugin.progress({ id: '9001-8001', position: 60000 });
+  await plugin.stopped({ id: '9001-8001', position: 9000, duration: 120000 });
+  assert.equal(calls.length, 1);
+  assert.equal(run('merge').file.books['9001'].positionMs, 0);
+  await plugin.signOut();
+  assert.equal(run('status').user, 'guest');
+  assert.equal(run('status').legacy, 0);
+  assert.throws(() => run('merge'));
+  run('enable', { user: 'guest' });
+  assert.deepEqual(run('merge', { user: 'guest' }).file.books, {});
+});
+
+test('listening follows a remote chapter, preserves concurrent replays and publishes the choice', async () => {
+  const host = makeHost();
+  host.storage.set('fanqie.progress', { books: { '9001': { itemId: '8001', position: 777 } }, order: ['9001'] });
+  const plugin = await load(host, makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
+  const run = (op, extra = {}) => plugin.listening({ op, user: 'guest', binding: 'dav', id: '9001-8001', ...extra });
+  const local = run('enable', { legacy: 'keep' }).device;
+  assert.deepEqual(run('merge').file.books, {});
+  const device = 'a'.repeat(32);
+  const mark = { device, chapter: '8002', tone: '12', positionMs: 63817, durationMs: 112000, updated: 7, clock: { [device]: 1 } };
+  const merge = (m, extra = {}) => run('merge', { files: [{ device, books: { '9001': m } }], ...extra });
+  merge(mark);
+  const page = await plugin.browse({ page: 'history' });
+  assert.equal(page.sections[0].tracks[0].name, '第二章');
+  const resume = run('resume');
+  assert.equal(resume.queue[0].id, '9001-8002');
+  assert.equal(resume.queue[0].startAt, 63817);
+  assert.equal(resume.tone, '12');
+  run('checkpoint', { position: 1300, duration: 120000, reason: 'pause' });
+  assert.equal(merge(mark).file.books['9001'].clock[device], 1);
+  const second = { ...mark, positionMs: 69000, updated: 8, clock: { [device]: 2 } };
+  assert.equal(merge(second).conflicts['9001'].length, 2);
+  assert.equal(run('resume').queue, undefined);
+  run('choose', { book: '9001', device, updated: 8 });
+  const resolved = merge(second);
+  assert.deepEqual(resolved.conflicts, {});
+  assert.deepEqual(resolved.file.books['9001'].clock, { [local]: 2, [device]: 2 });
+  assert.equal(resolved.file.books['9001'].positionMs, 69000);
+  assert.doesNotMatch(JSON.stringify(resolved.file), /第一章|第二章|测试有声书|cookie|title|cover/);
+  run('checkpoint', { position: 100000, reason: 'finish' });
+  assert.equal(run('resume').queue[0].startAt, 0);
+  assert.equal(run('resume').queue[0].id, '9001-8002');
+});
 test('account stays null without a cookie', async () => {
   const plugin = await load(makeHost(), makeFetch({}));
   assert.equal(await plugin.account(), null);
