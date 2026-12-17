@@ -520,7 +520,7 @@ test('listening keeps long user IDs, scopes migration and stops official updates
   assert.deepEqual(run('merge', { user: 'guest' }).file.books, {});
 });
 
-test('listening follows a remote chapter, preserves concurrent replays and publishes the choice', async () => {
+test('listening follows a remote chapter, keeps one mark per book', async () => {
   const host = makeHost();
   host.storage.set('fanqie.progress', { books: { '9001': { itemId: '8001', position: 777 } }, order: ['9001'] });
   const plugin = await load(host, makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
@@ -537,19 +537,19 @@ test('listening follows a remote chapter, preserves concurrent replays and publi
   assert.equal(resume.queue[0].id, '9001-8002');
   assert.equal(resume.queue[0].startAt, 63817);
   assert.equal(resume.tone, '12');
+  // 本机暂停写了一条更新的记录：最新者胜，文件里就是本机这条，不再有冲突选择。
   run('checkpoint', { position: 1300, duration: 120000, reason: 'pause' });
+  assert.equal(merge(mark).file.books['9001'].positionMs, 1300);
   assert.equal(merge(mark).file.books['9001'].clock[device], 1);
-  const second = { ...mark, positionMs: 69000, updated: 8, clock: { [device]: 2 } };
-  assert.equal(merge(second).conflicts['9001'].length, 2);
-  assert.equal(run('resume').queue, undefined);
-  run('choose', { book: '9001', device, updated: 8 });
-  const resolved = merge(second);
-  assert.deepEqual(resolved.conflicts, {});
-  assert.deepEqual(resolved.file.books['9001'].clock, { [local]: 2, [device]: 2 });
-  assert.equal(resolved.file.books['9001'].positionMs, 69000);
-  assert.doesNotMatch(JSON.stringify(resolved.file), /第一章|第二章|测试有声书|cookie|title|cover/);
-  run('checkpoint', { position: 100000, reason: 'finish' });
-  assert.equal(run('resume').queue[0].startAt, 0);
+
+  // 远端又更新到 69000，且这本正在播：给出 follow，宿主据此换章定位。
+  const second = { ...mark, positionMs: 69000, updated: Date.now() + 1000, clock: { [device]: 2 } };
+  const followed = merge(second, { playing: '9001' });
+  assert.deepEqual(followed.follow, { book: '9001', mark: second });
+  // 胜出的是远端记录，本机这份同名记录被替换，文件里暂时没有这本书；续听位置按最新的走。
+  assert.equal(run('status').marks['9001'].positionMs, 69000);
+  assert.doesNotMatch(JSON.stringify(followed.file), /第一章|第二章|测试有声书|cookie|title|cover/);
+  assert.equal(run('resume').queue[0].startAt, 69000);
   assert.equal(run('resume').queue[0].id, '9001-8002');
 });
 test('account stays null without a cookie', async () => {

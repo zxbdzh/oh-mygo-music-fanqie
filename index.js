@@ -10385,7 +10385,13 @@ function key() {
   return "fanqie.listening." + listener();
 }
 function state() {
-  return host.storage.get(key()) || {};
+  const value = host.storage.get(key()) || {};
+  if (!value.marks) return value;
+  const marks2 = {};
+  for (const [book, candidates] of Object.entries(value.marks)) {
+    marks2[book] = Array.isArray(candidates) ? [winner(candidates)] : [candidates];
+  }
+  return { ...value, marks: marks2 };
 }
 function linked() {
   return Boolean(listener() && state().enabled);
@@ -10398,9 +10404,9 @@ function progressData() {
   const name = progressKey();
   return name && host.storage.get(name) || { books: {}, order: [] };
 }
-function union(marks) {
+function union(marks2) {
   const clock = {};
-  for (const m of marks) {
+  for (const m of marks2) {
     for (const id of Object.keys(m.clock)) clock[id] = Math.max(clock[id] || 0, m.clock[id]);
   }
   return clock;
@@ -10413,19 +10419,11 @@ function revise(device, mark, parents) {
 function same(a, b) {
   return a.chapter === b.chapter && a.positionMs === b.positionMs;
 }
-function merge(marks) {
-  const covers = (a, b) => Object.keys(b.clock).every((id) => a.clock[id] >= b.clock[id]);
-  const heads = marks.filter((m, i) => !marks.some((other, j) => i !== j && covers(other, m) && (j < i || !covers(m, other))));
-  const out = [];
-  for (const m of heads) {
-    const at = out.findIndex((item) => same(item, m));
-    if (at < 0) out.push(m);
-    else {
-      const old = out[at];
-      out[at] = { ...old.updated >= m.updated ? old : m, clock: union([old, m]) };
-    }
-  }
-  return out;
+function winner(marks2) {
+  return marks2.slice().sort((a, b) => b.updated - a.updated || (a.device < b.device ? -1 : a.device > b.device ? 1 : 0))[0];
+}
+function sameMark(a, b) {
+  return a && b && a.chapter === b.chapter && a.positionMs === b.positionMs && a.updated === b.updated && a.durationMs === b.durationMs && a.tone === b.tone && a.device === b.device;
 }
 function record(s, book, entry) {
   const parents = s.marks[book] || [];
@@ -10439,7 +10437,7 @@ function record(s, book, entry) {
   if (!number.test(book) || !number.test(next.chapter) || !number.test(next.tone)) return;
   const old = parents[0];
   if (old && same(old, next) && old.tone === next.tone) return;
-  s.marks[book] = merge([revise(s.device, next, parents.slice(0, 1)), ...parents.slice(1)]);
+  s.marks[book] = [revise(s.device, next, parents)];
 }
 function receive(data, book, m) {
   const old = data.books[book] || {};
@@ -10467,7 +10465,7 @@ function updateListening(req) {
       legacy: count,
       binding: s.enabled ? s.binding : "",
       last: s.last || 0,
-      conflicts: conflicts(s),
+      marks: marks(s),
       device: s.device || ""
     };
   }
@@ -10493,25 +10491,21 @@ function updateListening(req) {
       const { book, entry } = req;
       record(s, book, entry);
       data.books[book] = entry;
-    } else if (req.op === "choose") {
-      const options = s.marks[req.book] || [];
-      const m = options.find((item) => item.device === req.device && item.updated === req.updated);
-      if (!m || options.length < 2) throw new Error("\u8FDB\u5EA6\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
-      const selected = revise(s.device, { ...m, updated: Date.now() }, options);
-      s.marks[req.book] = [selected];
-      receive(data, req.book, selected);
     } else if (req.op === "merge") {
+      let follow = null;
       const incoming = {};
       for (const file of req.files || []) {
         for (const book of Object.keys(file.books)) (incoming[book] || (incoming[book] = [])).push(file.books[book]);
       }
       for (const book of Object.keys(incoming)) {
         const old = s.marks[book] || [];
-        const heads = merge([...old, ...incoming[book]]);
-        if (req.playing === book && heads[0] !== old[0]) continue;
-        s.marks[book] = heads;
-        if (heads[0] !== old[0]) receive(data, book, heads[0]);
+        const selected = winner([...old, ...incoming[book]]);
+        if (!selected) continue;
+        if (req.playing === book && selected.device !== s.device && !sameMark(old[0], selected)) follow = { book, mark: selected };
+        s.marks[book] = [selected];
+        receive(data, book, selected);
       }
+      s.follow = follow;
     } else if (req.op === "done") {
       s.last = Date.now();
     } else throw new Error("\u672A\u77E5\u8FDB\u5EA6\u64CD\u4F5C");
@@ -10523,6 +10517,9 @@ function updateListening(req) {
   host.storage.set(key(), s);
   const result = updateListening({ op: "status" });
   if (req.op === "merge") {
+    result.follow = s.follow || null;
+    delete s.follow;
+    host.storage.set(key(), s);
     const books = {};
     for (const book of Object.keys(s.marks)) {
       const own = s.marks[book].find((m) => m.device === s.device);
@@ -10532,10 +10529,13 @@ function updateListening(req) {
   }
   return result;
 }
-function conflicts(s) {
+function marks(s) {
   const out = {};
   if (s.enabled) {
-    for (const book of Object.keys(s.marks)) if (s.marks[book].length > 1) out[book] = s.marks[book];
+    for (const book of Object.keys(s.marks || {})) {
+      const mark = s.marks[book][0];
+      if (mark) out[book] = mark;
+    }
   }
   return out;
 }
@@ -10792,7 +10792,7 @@ function mergeTracks(local, remote) {
 }
 async function syncedTracks() {
   const user = listener();
-  const { conflicts: conflicts2 } = updateListening({ op: "status" });
+  updateListening({ op: "status" });
   const tracks = continueTracks();
   for (let i = 0; i < tracks.length; i += 4) {
     await Promise.all(tracks.slice(i, i + 4).map(async (track) => {
@@ -10804,7 +10804,6 @@ async function syncedTracks() {
         track.album = { name: cat?.book?.title || bookId, imageUrl: cat?.book?.coverUrl || "" };
         track.name = chapter?.title || itemId;
       }
-      if (conflicts2[bookId]) track.name += " \xB7 \u8BF7\u9009\u62E9\u8FDB\u5EA6";
     }));
     if (user !== listener()) return [];
   }
@@ -10821,7 +10820,7 @@ function listening(req) {
   const chapters = cat?.chapters || [];
   const audio = playingAudio.get(req.id);
   if (req.op === "resume") {
-    if (!old.itemId || status.conflicts[bookId]) return status;
+    if (!old.itemId) return status;
     const at = chapters.findIndex((ch) => String(ch.itemId) === old.itemId);
     if (cat && at < 0) return { ...status, missing: true };
     const show2 = {

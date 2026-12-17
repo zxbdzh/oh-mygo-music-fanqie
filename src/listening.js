@@ -19,7 +19,8 @@ function state() {
   if (!value.marks) return value;
   const marks = {};
   for (const [book, candidates] of Object.entries(value.marks)) {
-    marks[book] = Array.isArray(candidates) ? winner(candidates) : candidates;
+    // 每本书只留最新一条：旧存档是单条对象，统一成数组给 union/revise 用。
+    marks[book] = Array.isArray(candidates) ? [winner(candidates)] : [candidates];
   }
   return { ...value, marks };
 }
