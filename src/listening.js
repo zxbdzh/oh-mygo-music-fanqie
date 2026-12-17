@@ -15,7 +15,13 @@ function key() {
 }
 
 function state() {
-  return host.storage.get(key()) || {};
+  const value = host.storage.get(key()) || {};
+  if (!value.marks) return value;
+  const marks = {};
+  for (const [book, candidates] of Object.entries(value.marks)) {
+    marks[book] = Array.isArray(candidates) ? winner(candidates) : candidates;
+  }
+  return { ...value, marks };
 }
 
 export function linked() {
@@ -51,21 +57,15 @@ function same(a, b) {
   return a.chapter === b.chapter && a.positionMs === b.positionMs;
 }
 
-// 和 myMusic 一致，修订号判断继承关系。主动倒回去听也必须能胜过上一章的停点。
-function merge(marks) {
-  const covers = (a, b) => Object.keys(b.clock).every((id) => a.clock[id] >= b.clock[id]);
-  const heads = marks.filter((m, i) => !marks.some((other, j) =>
-    i !== j && covers(other, m) && (j < i || !covers(m, other))));
-  const out = [];
-  for (const m of heads) {
-    const at = out.findIndex((item) => same(item, m));
-    if (at < 0) out.push(m);
-    else {
-      const old = out[at];
-      out[at] = { ...(old.updated >= m.updated ? old : m), clock: union([old, m]) };
-    }
-  }
-  return out;
+// 所有设备以同一排序选最近进度，设备号只在更新时间相同时打破平局。
+function winner(marks) {
+  return marks.slice().sort((a, b) => b.updated - a.updated ||
+    (a.device < b.device ? -1 : a.device > b.device ? 1 : 0))[0];
+}
+
+function sameMark(a, b) {
+  return a && b && a.chapter === b.chapter && a.positionMs === b.positionMs && a.updated === b.updated &&
+    a.durationMs === b.durationMs && a.tone === b.tone && a.device === b.device;
 }
 
 function record(s, book, entry) {
@@ -77,7 +77,7 @@ function record(s, book, entry) {
   if (!number.test(book) || !number.test(next.chapter) || !number.test(next.tone)) return;
   const old = parents[0];
   if (old && same(old, next) && old.tone === next.tone) return;
-  s.marks[book] = merge([revise(s.device, next, parents.slice(0, 1)), ...parents.slice(1)]);
+  s.marks[book] = [revise(s.device, next, parents)];
 }
 
 function receive(data, book, m) {
@@ -97,7 +97,7 @@ export function updateListening(req) {
   let s = state();
   if (req.op === 'status') {
     return { user, legacy: count, binding: s.enabled ? s.binding : '', last: s.last || 0,
-      conflicts: conflicts(s), device: s.device || '' };
+      marks: marks(s), device: s.device || '' };
   }
   if (!user || req.user !== user) throw new Error('听书账号已变更，请重试');
   if (req.op === 'disable') {
@@ -121,25 +121,21 @@ export function updateListening(req) {
       const { book, entry } = req;
       record(s, book, entry);
       data.books[book] = entry;
-    } else if (req.op === 'choose') {
-      const options = s.marks[req.book] || [];
-      const m = options.find((item) => item.device === req.device && item.updated === req.updated);
-      if (!m || options.length < 2) throw new Error('进度已变化，请重新选择');
-      const selected = revise(s.device, { ...m, updated: Date.now() }, options);
-      s.marks[req.book] = [selected];
-      receive(data, req.book, selected);
     } else if (req.op === 'merge') {
+      let follow = null;
       const incoming = {};
       for (const file of req.files || []) {
         for (const book of Object.keys(file.books)) (incoming[book] ||= []).push(file.books[book]);
       }
       for (const book of Object.keys(incoming)) {
         const old = s.marks[book] || [];
-        const heads = merge([...old, ...incoming[book]]);
-        if (req.playing === book && heads[0] !== old[0]) continue;
-        s.marks[book] = heads;
-        if (heads[0] !== old[0]) receive(data, book, heads[0]);
+        const selected = winner([...old, ...incoming[book]]);
+        if (!selected) continue;
+        if (req.playing === book && selected.device !== s.device && !sameMark(old[0], selected)) follow = { book, mark: selected };
+        s.marks[book] = [selected];
+        receive(data, book, selected);
       }
+      s.follow = follow;
     } else if (req.op === 'done') {
       s.last = Date.now();
     } else throw new Error('未知进度操作');
@@ -151,6 +147,9 @@ export function updateListening(req) {
   host.storage.set(key(), s);
   const result = updateListening({ op: 'status' });
   if (req.op === 'merge') {
+    result.follow = s.follow || null;
+    delete s.follow;
+    host.storage.set(key(), s);
     const books = {};
     for (const book of Object.keys(s.marks)) {
       const own = s.marks[book].find((m) => m.device === s.device);
@@ -161,10 +160,13 @@ export function updateListening(req) {
   return result;
 }
 
-function conflicts(s) {
+function marks(s) {
   const out = {};
   if (s.enabled) {
-    for (const book of Object.keys(s.marks)) if (s.marks[book].length > 1) out[book] = s.marks[book];
+    for (const book of Object.keys(s.marks || {})) {
+      const mark = s.marks[book][0];
+      if (mark) out[book] = mark;
+    }
   }
   return out;
 }

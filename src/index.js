@@ -341,8 +341,7 @@ async function listenShow(book) {
 }
 
 // 本地和官方各记一份进度，同一本书只留一条；首页、我的听书和历史记录共用。
-// 官方进度可能来自在手机上读书（不是听书），章节和这里正在听的往往不同：
-// 没有本地记录才信它，有本地记录时只让它把同一章的位置往后补，不能换章。
+// 官方阅读进度只补同一章的位置，避免把阅读记录当成听书章节切换。
 function mergeTracks(local, remote) {
   const byBook = new Map();
   for (const track of remote) byBook.set(String(track.showId), track);
@@ -359,7 +358,7 @@ function mergeTracks(local, remote) {
 // WebDAV 只存编号。标题按需查，目录不可用时保留可播放的编号和时间。
 async function syncedTracks() {
   const user = listener();
-  const { conflicts } = updateListening({ op: 'status' });
+  updateListening({ op: 'status' });
   const tracks = continueTracks();
   // 目录按小批量补齐，避免新设备顺序等待整页请求。
   for (let i = 0; i < tracks.length; i += 4) {
@@ -372,7 +371,6 @@ async function syncedTracks() {
         track.album = { name: cat?.book?.title || bookId, imageUrl: cat?.book?.coverUrl || '' };
         track.name = chapter?.title || itemId;
       }
-      if (conflicts[bookId]) track.name += ' · 请选择进度';
     }));
     if (user !== listener()) return [];
   }
@@ -391,7 +389,7 @@ export function listening(req) {
   const chapters = cat?.chapters || [];
   const audio = playingAudio.get(req.id);
   if (req.op === 'resume') {
-    if (!old.itemId || status.conflicts[bookId]) return status;
+    if (!old.itemId) return status;
     const at = chapters.findIndex((ch) => String(ch.itemId) === old.itemId);
     if (cat && at < 0) return { ...status, missing: true };
     const show = { name: cat?.book?.title || old.bookName || bookId, imageUrl: cat?.book?.coverUrl || old.cover,
