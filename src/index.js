@@ -735,8 +735,7 @@ export async function show({ id, offset }) {
     : null;
   const resumeAt = heard ? heard.position : 0;
   // 上次听到的位置放在简介第一行，进详情页就能看到；章节行里还会标一次。
-  const conflict = linked() && updateListening({ op: 'status' }).conflicts[bookId];
-  const heardLine = conflict ? '多台设备的进度不同，请选择续听位置' : resumeChapter
+  const heardLine = resumeChapter
     ? [`上次听到 ${resumeChapter.title || '这一章'}`, resumeAt > 0 ? clockText(resumeAt) : '']
         .filter(Boolean)
         .join(' · ')

@@ -11120,8 +11120,7 @@ async function show({ id, offset }) {
   const heard = lastHeardOf(bookId, result.chapters, progressRows);
   const resumeChapter = heard ? result.chapters.find((item) => String(item.itemId) === heard.itemId) || null : null;
   const resumeAt = heard ? heard.position : 0;
-  const conflict = linked() && updateListening({ op: "status" }).conflicts[bookId];
-  const heardLine = conflict ? "\u591A\u53F0\u8BBE\u5907\u7684\u8FDB\u5EA6\u4E0D\u540C\uFF0C\u8BF7\u9009\u62E9\u7EED\u542C\u4F4D\u7F6E" : resumeChapter ? [`\u4E0A\u6B21\u542C\u5230 ${resumeChapter.title || "\u8FD9\u4E00\u7AE0"}`, resumeAt > 0 ? clockText(resumeAt) : ""].filter(Boolean).join(" \xB7 ") : "";
+  const heardLine = resumeChapter ? [`\u4E0A\u6B21\u542C\u5230 ${resumeChapter.title || "\u8FD9\u4E00\u7AE0"}`, resumeAt > 0 ? clockText(resumeAt) : ""].filter(Boolean).join(" \xB7 ") : "";
   const intro = showDescription(book);
   const meta = {
     id: bookId,

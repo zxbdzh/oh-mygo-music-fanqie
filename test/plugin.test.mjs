@@ -520,6 +520,15 @@ test('listening keeps long user IDs, scopes migration and stops official updates
   assert.deepEqual(run('merge', { user: 'guest' }).file.books, {});
 });
 
+// 开启同步后，即使从没听过这本书，详情页也要能列出章节。
+test('show lists chapters with listening sync enabled and no history', async () => {
+  const plugin = await load(makeHost(), makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
+  plugin.listening({ op: 'enable', user: 'guest', binding: 'dav' });
+  const page = await plugin.show({ id: '9001' });
+  assert.deepEqual(page.episodes.map((episode) => episode.id), ['9001-8001', '9001-8002']);
+  assert.ok(!page.episodes.some((episode) => episode.resume));
+});
+
 test('listening follows a remote chapter, keeps one mark per book', async () => {
   const host = makeHost();
   host.storage.set('fanqie.progress', { books: { '9001': { itemId: '8001', position: 777 } }, order: ['9001'] });
@@ -537,6 +546,10 @@ test('listening follows a remote chapter, keeps one mark per book', async () => 
   assert.equal(resume.queue[0].id, '9001-8002');
   assert.equal(resume.queue[0].startAt, 63817);
   assert.equal(resume.tone, '12');
+  // 详情页应直接标出合并后的续听点，不再读取已移除的冲突列表。
+  const detail = await plugin.show({ id: '9001' });
+  const resumed = detail.episodes.filter((episode) => episode.resume);
+  assert.deepEqual(resumed.map((episode) => [episode.id, episode.startAt]), [['9001-8002', 63817]]);
   // 本机暂停写了一条更新的记录：最新者胜，文件里就是本机这条，不再有冲突选择。
   run('checkpoint', { position: 1300, duration: 120000, reason: 'pause' });
   assert.equal(merge(mark).file.books['9001'].positionMs, 1300);
