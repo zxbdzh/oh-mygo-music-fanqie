@@ -377,11 +377,31 @@ async function syncedTracks() {
   return tracks;
 }
 
+// 独立导出也是能力声明。使用整本目录，不把详情页的第 100 章当成书尾。
+export async function audiobook({ user, id, finished }) {
+  if (!user || user !== listener()) throw new Error('听书账号已变更');
+  const { bookId, itemId } = parseEpisodeId(id);
+  if (!/^\d{1,24}-\d{1,24}$/.test(id)) throw new Error('无效的续听点');
+  const cat = await withClient((c) => c.catalog(bookId));
+  if (user !== listener()) throw new Error('听书账号已变更');
+  if (cat.book?.bookId && String(cat.book.bookId) !== bookId) throw new Error('目录版本不符');
+  const { chapters, book = {} } = cat;
+  const index = chapters.findIndex((ch) => String(ch.itemId) === itemId);
+  if (index < 0) return { user, missing: true };
+  catalogues.set(bookId, Promise.resolve(cat));
+  readyCatalogues.set(bookId, cat);
+  const show = { name: book.title || bookId, imageUrl: book.coverUrl || book.coverUrlHd, publisher: book.author };
+  const queue = chapters.map((ch) => toEpisode(bookId, ch, show));
+  // 简介传一次，长篇小说不在脚本与宿主之间重复数千次。
+  queue[0].description = showDescription(book);
+  const end = Boolean(finished && !chapters[index + 1]);
+  return { user, queue, index: finished && !end ? index + 1 : index, end, complete: Boolean(book.isFinished) };
+}
 // 这里不等待网络，避免保存暂停位置或从系统媒体键恢复时被目录请求挡住。
 export function listening(req) {
   if (req.op !== 'checkpoint' && req.op !== 'resume') return updateListening(req);
   const status = updateListening({ op: 'status' });
-  if (!req.user || status.user !== req.user || !status.binding || status.binding !== req.binding)
+  if (!req.user || status.user !== req.user || status.binding !== req.binding)
     throw new Error('听书账号或目录已变更');
   const { bookId, itemId } = parseEpisodeId(req.id);
   const old = readProgress().books[bookId] || {};
@@ -406,17 +426,19 @@ export function listening(req) {
   const chapter = next || chapters[index];
   const duration = next ? 0 : req.duration || audio?.duration || (old.itemId === itemId && old.measured) || 0;
   const tone = audio?.tone || toneSetting(bookId);
-  let position = next ? 0 : Math.max(0, req.position || 0);
+  const finished = req.reason === 'finish' && !next;
+  let position = next ? 0 : Math.max(0, finished && duration || req.position || 0);
   const fallback = req.reason === 'start' && !next && audio && tone !== toneSetting(bookId);
   if (fallback && old.itemId === itemId && old.measured && duration && position > 0)
     position = Math.round(position / old.measured * duration);
   const entry = {
     itemId: next ? String(next.itemId) : itemId, index: next ? index + 1 : index,
     title: chapter?.title || req.name || itemId, bookName: cat?.book?.title || req.album || old.bookName || bookId,
-    cover: cat?.book?.coverUrl || old.cover || '', intro: old.intro || '', position, duration, measured: duration,
-    tone, at: Date.now(),
+    cover: cat?.book?.coverUrl || old.cover || '', intro: cat?.book ? showDescription(cat.book) : old.intro || '',
+    position, duration, measured: duration, finished, tone, at: Date.now(),
   };
   const answer = updateListening({ ...req, op: 'save', book: bookId, entry });
+  if (req.report && !status.binding) void reportBookProgress(bookId, itemId, req.position, req.duration || audio?.duration, req.user);
   if (fallback) {
     answer.fallback = true;
     answer.position = position;
@@ -1355,13 +1377,14 @@ function chaptersOf(bookId) {
 
 // 把播放秒数换算成官方的章内万分比并回传。
 // 官方 index 是章内段/页序号，MuMu 实测 App 恒写 0；传章节序号会让官方定位错乱。
-async function reportBookProgress(bookId, itemId, position, duration) {
+async function reportBookProgress(bookId, itemId, position, duration, user = listener()) {
   if (!signedIn() || !(position > 0) || !(Number(duration) > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
     // 只校验这一章属于本书，避免把别书的 item 写进这本书。
     if (!chapters.some((chapter) => String(chapter.itemId) === String(itemId))) return;
     if (linked()) return;
+    if (!user || user !== listener()) return;
     await reportProgress(bookId, itemId, 0, positionToReadProgress(position, duration));
   } catch {
     /* 回传失败不影响本地播放 */

@@ -479,6 +479,7 @@ const BOOKMALL_BODY = {
 function signedHost(overrides = {}) {
   const host = makeHost(overrides);
   host.storage.set('fanqie.web.cookie', WEB_COOKIE);
+  host.storage.set('fanqie.user', '42');
   return host;
 }
 
@@ -527,6 +528,39 @@ test('show lists chapters with listening sync enabled and no history', async () 
   const page = await plugin.show({ id: '9001' });
   assert.deepEqual(page.episodes.map((episode) => episode.id), ['9001-8001', '9001-8002']);
   assert.ok(!page.episodes.some((episode) => episode.resume));
+});
+
+test('audiobook isolates legacy history without enabling sync or reading the shelf', async () => {
+  const host = makeHost();
+  host.storage.set('fanqie.progress', { books: { '9001': { itemId: '8002', title: '旧书', position: 7000, at: 9 } }, order: ['9001'] });
+  const plugin = await load(host, makeFetch({}));
+  const run = (op, extra = {}) => plugin.listening({ op, user: 'guest', binding: '', ...extra });
+  assert.equal(run('status').latest, null);
+  assert.equal(run('claim', { legacy: 'import' }).latest.startAt, 7000);
+  assert.equal(run('status').legacy, 0);
+  assert.equal(run('status').binding, '');
+  run('checkpoint', { id: '9002-111', reason: 'pause', position: 12345 });
+  assert.equal(run('status').latest.id, '9002-111');
+  host.storage.set('fanqie.web.cookie', WEB_COOKIE);
+  host.storage.set('fanqie.user', '42');
+  assert.equal(run('status').latest, null);
+  assert.throws(() => run('checkpoint', { id: '9002-111', position: 1 }));
+});
+
+test('audiobook checks the full catalog again after the last chapter', async () => {
+  const body = structuredClone(CATALOG_BODY);
+  const items = body.data.item_data_list;
+  for (let i = 2; i < 100; i++) items.push({ item_id: String(8001 + i), title: String(i + 1) });
+  const plugin = await load(makeHost(), makeFetch({ '/directory/all_items/v': () => json(body) }));
+  const req = { user: 'guest', id: '9001-8100', finished: true };
+  assert.equal((await plugin.audiobook(req)).end, true);
+  items.push({ item_id: '8101', title: '更新' });
+  const updated = await plugin.audiobook(req);
+  assert.equal(updated.queue[updated.index].id, '9001-8101');
+  assert.equal((await plugin.audiobook({ ...req, id: '9001-8888' })).missing, true);
+  const result = plugin.listening({ op: 'checkpoint', user: 'guest', binding: '', id: '9001-8101', reason: 'finish', duration: 5000 });
+  assert.equal(result.latest.finished, true);
+  assert.equal(result.latest.startAt, 5000);
 });
 
 test('listening follows a remote chapter, keeps one mark per book', async () => {
@@ -834,7 +868,7 @@ test('stopped reports progress with index 0 once signed in', async () => {  let 
 
 test('progress keeps the official position following the play', async () => {
   const host = signedHost();
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.42.history', {
     books: { '9001': { itemId: '8001', title: '第一章', bookName: '测试有声书', position: 0, duration: 200000, at: 1 } },
     order: ['9001'],
   });
@@ -852,13 +886,13 @@ test('progress keeps the official position following the play', async () => {
   await plugin.progress({ id: '9001-8001', position: 60000 });
   // 60 秒 / 200 秒 = 30% → 3000；本地也同步到这一秒。
   assert.match(reported, /read_progress=3000/);
-  assert.equal(host.storage.get('fanqie.progress').books['9001'].position, 60000);
+  assert.equal(host.storage.get('fanqie.listening.42.history').books['9001'].position, 60000);
 });
 
 test('the newer official position wins over the local one', async () => {
   const host = signedHost();
   const now = Math.floor(Date.now() / 1000) + 10;
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.42.history', {
     books: { '7056': { itemId: '8001', title: '第 5 章 雨夜', bookName: '书架小说', position: 600000, duration: 0, at: Date.now() - 60000 } },
     order: ['7056'],
   });
@@ -883,7 +917,7 @@ test('the newer official position wins over the local one', async () => {
 
 test('a newer local position beats an older official one', async () => {
   const host = signedHost();
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.42.history', {
     books: { '7056': { itemId: '8001', title: '第 5 章 雨夜', bookName: '书架小说', position: 600000, duration: 0, at: Date.now() - 60000 } },
     order: ['7056'],
   });
@@ -904,7 +938,7 @@ test('a newer local position beats an older official one', async () => {
 // 官方进度可能是在手机上读书读到的另一章：本地有收听记录时不能换章。
 test('official progress in another chapter does not move the local listening chapter', async () => {
   const host = signedHost();
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.42.history', {
     books: { '9001': { itemId: '8001', title: '第一章', bookName: '测试有声书', position: 120000, duration: 200000, at: Date.now() - 60000 } },
     order: ['9001'],
   });
@@ -933,13 +967,13 @@ test('official progress in another chapter does not move the local listening cha
 // 从「继续收听」直接开播没有详情页，本地进度也要补上简介供播放页显示。
 test('local progress keeps the book intro for the player About tab', async () => {
   const host = makeHost();
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.guest.history', {
     books: { '9001': { itemId: '8001', title: '第一章', bookName: '测试有声书', position: 1000, duration: 0, at: 1 } },
     order: ['9001'],
   });
   const plugin = await load(host, makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
   await plugin.progress({ id: '9001-8001', position: 2000 });
-  assert.match(host.storage.get('fanqie.progress').books['9001'].intro, /评分 9\.1/);
+  assert.match(host.storage.get('fanqie.listening.guest.history').books['9001'].intro, /评分 9\.1/);
 });
 
 test('stopped does nothing without a cookie', async () => {
@@ -1138,19 +1172,19 @@ test('a book remembers its own voice, over the global default', async () => {
 test('a zero stop report does not erase the saved position', async () => {
   const host = makeHost();
   // 宿主起播瞬间可能报 0；同一章已有位置时不能被冲掉。
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.guest.history', {
     books: { '9001': { itemId: '8001', position: 42000, duration: 0, at: 1 } },
     order: ['9001'],
   });
   const plugin = await load(host, makeFetch({}));
   await plugin.stopped({ id: '9001-8001', heard: 3000, duration: 0, position: 0, finished: false });
-  const saved = host.storage.get('fanqie.progress');
+  const saved = host.storage.get('fanqie.listening.guest.history');
   assert.equal(saved.books['9001'].position, 42000);
 });
 
 test('history hides a progress entry with no title or book name', async () => {
   const host = signedHost();
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.42.history', {
     books: { '9001': { itemId: '8001', title: '', bookName: '', position: 0, duration: 0, at: 1 } },
     order: ['9001'],
   });
@@ -1164,21 +1198,21 @@ test('playing without a show page fills in chapter and book name', async () => {
   const plugin = await load(host, makeFetch({ '/directory/all_items/v': () => json(CATALOG_BODY) }));
   // 直接从「继续收听」开播时没有详情页缓存，played 要自己补目录。
   await plugin.played({ id: '9001-8001' });
-  const saved = host.storage.get('fanqie.progress').books['9001'];
+  const saved = host.storage.get('fanqie.listening.guest.history').books['9001'];
   assert.equal(saved.title, '第一章');
   assert.equal(saved.bookName, '测试有声书');
 });
 
 test('an immediate stop with no listening keeps the saved position', async () => {
   const host = makeHost();
-  host.storage.set('fanqie.progress', {
+  host.storage.set('fanqie.listening.guest.history', {
     books: { '9001': { itemId: '8001', title: '第一章', position: 42000, duration: 0, at: 1 } },
     order: ['9001'],
   });
   const plugin = await load(host, makeFetch({}));
   // 点开续播后马上切走：heard 和 position 都是 0，不能拿它覆盖 42 秒。
   await plugin.stopped({ id: '9001-8001', heard: 0, duration: 0, position: 0, finished: false });
-  const saved = host.storage.get('fanqie.progress');
+  const saved = host.storage.get('fanqie.listening.guest.history');
   assert.equal(saved.books['9001'].position, 42000);
 });
 

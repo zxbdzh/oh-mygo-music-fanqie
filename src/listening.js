@@ -29,9 +29,8 @@ export function linked() {
   return Boolean(listener() && state().enabled);
 }
 
-// 首次选择旧记录归属后，游客、各用户和未确认身份永不共用历史。
+// 旧档只在确认归属时读取；选择前也要把新收听写在当前身份下。
 export function progressKey() {
-  if (!host.storage.get(isolated)) return legacyKey;
   return listener() ? key() + '.history' : '';
 }
 
@@ -87,9 +86,20 @@ function receive(data, book, m) {
   data.books[book] = {
     ...old, itemId: m.chapter, title: current ? old.title : '', index: current ? old.index : -1,
     position: m.positionMs, measured: m.durationMs, duration: m.durationMs, tone: m.tone, at: m.updated,
+    finished: m.durationMs > 0 && m.positionMs >= m.durationMs,
   };
 }
 
+// 官方阅读历史和书架不进入此表。同步过来的记录可能只有编号，没有标题。
+function latest() {
+  const { books } = progressData();
+  const book = Object.keys(books).filter((id) => number.test(id) && number.test(books[id]?.itemId))
+    .sort((a, b) => (books[b].at || 0) - (books[a].at || 0))[0];
+  if (!book) return null;
+  const m = books[book];
+  return { id: book + '-' + m.itemId, showId: book, name: m.title || '', album: { name: m.bookName || '' },
+    startAt: m.position || 0, tone: m.tone || '', finished: Boolean(m.finished) };
+}
 // 宿主仅交付通过格式校验的定位数据。网络请求在两次调用之间完成，合并时重读本机。
 export function updateListening(req) {
   const user = listener();
@@ -98,17 +108,28 @@ export function updateListening(req) {
   let s = state();
   if (req.op === 'status') {
     return { user, legacy: count, binding: s.enabled ? s.binding : '', last: s.last || 0,
-      marks: marks(s), device: s.device || '' };
+      latest: latest(), marks: marks(s), device: s.device || '' };
   }
   if (!user || req.user !== user) throw new Error('听书账号已变更，请重试');
   if (req.op === 'disable') {
     host.storage.set(key(), { ...s, enabled: false });
     return updateListening({ op: 'status' });
   }
-  if (req.op === 'enable') {
-    if (!req.binding || (count && !['keep', 'import'].includes(req.legacy))) throw new Error('请先选择旧记录归属');
+  if (req.op === 'claim' || req.op === 'enable') {
+    if ((req.op === 'enable' && !req.binding) || (count && !['keep', 'import'].includes(req.legacy)))
+      throw new Error('请先选择旧记录归属');
+    if (count && req.legacy === 'import') {
+      // 询问前可能已手动听过书，不让旧记录覆盖较新的续听点。
+      const data = progressData();
+      for (const [book, entry] of Object.entries(legacy.books)) {
+        if (number.test(book) && number.test(entry?.itemId) &&
+            (!data.books[book] || entry.at > data.books[book].at)) data.books[book] = entry;
+      }
+      data.order = Object.keys(data.books).sort((a, b) => data.books[b].at - data.books[a].at).slice(0, 20);
+      host.storage.set(progressKey(), data);
+    }
     host.storage.set(isolated, true);
-    if (count && req.legacy === 'import') host.storage.set(progressKey(), legacy);
+    if (req.op === 'claim') return updateListening({ op: 'status' });
     if (req.binding !== s.binding) {
       s = { device: host.crypto.randomHex().slice(0, 32), binding: req.binding, marks: {} };
     }
@@ -116,11 +137,11 @@ export function updateListening(req) {
     const data = progressData();
     for (const book of Object.keys(data.books)) record(s, book, data.books[book]);
   } else {
-    if (!s.enabled || req.binding !== s.binding) throw new Error('同步设置已变更');
+    if (s.enabled ? req.binding !== s.binding : req.op !== 'save' || req.binding) throw new Error('同步设置已变更');
     const data = progressData();
     if (req.op === 'save') {
       const { book, entry } = req;
-      record(s, book, entry);
+      if (s.enabled) record(s, book, entry);
       data.books[book] = entry;
     } else if (req.op === 'merge') {
       let follow = null;

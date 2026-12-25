@@ -10397,7 +10397,6 @@ function linked() {
   return Boolean(listener() && state().enabled);
 }
 function progressKey() {
-  if (!host.storage.get(isolated)) return legacyKey;
   return listener() ? key() + ".history" : "";
 }
 function progressData() {
@@ -10451,7 +10450,23 @@ function receive(data, book, m) {
     measured: m.durationMs,
     duration: m.durationMs,
     tone: m.tone,
-    at: m.updated
+    at: m.updated,
+    finished: m.durationMs > 0 && m.positionMs >= m.durationMs
+  };
+}
+function latest() {
+  const { books } = progressData();
+  const book = Object.keys(books).filter((id) => number.test(id) && number.test(books[id]?.itemId)).sort((a, b) => (books[b].at || 0) - (books[a].at || 0))[0];
+  if (!book) return null;
+  const m = books[book];
+  return {
+    id: book + "-" + m.itemId,
+    showId: book,
+    name: m.title || "",
+    album: { name: m.bookName || "" },
+    startAt: m.position || 0,
+    tone: m.tone || "",
+    finished: Boolean(m.finished)
   };
 }
 function updateListening(req) {
@@ -10465,6 +10480,7 @@ function updateListening(req) {
       legacy: count,
       binding: s.enabled ? s.binding : "",
       last: s.last || 0,
+      latest: latest(),
       marks: marks(s),
       device: s.device || ""
     };
@@ -10474,10 +10490,19 @@ function updateListening(req) {
     host.storage.set(key(), { ...s, enabled: false });
     return updateListening({ op: "status" });
   }
-  if (req.op === "enable") {
-    if (!req.binding || count && !["keep", "import"].includes(req.legacy)) throw new Error("\u8BF7\u5148\u9009\u62E9\u65E7\u8BB0\u5F55\u5F52\u5C5E");
+  if (req.op === "claim" || req.op === "enable") {
+    if (req.op === "enable" && !req.binding || count && !["keep", "import"].includes(req.legacy))
+      throw new Error("\u8BF7\u5148\u9009\u62E9\u65E7\u8BB0\u5F55\u5F52\u5C5E");
+    if (count && req.legacy === "import") {
+      const data2 = progressData();
+      for (const [book, entry] of Object.entries(legacy.books)) {
+        if (number.test(book) && number.test(entry?.itemId) && (!data2.books[book] || entry.at > data2.books[book].at)) data2.books[book] = entry;
+      }
+      data2.order = Object.keys(data2.books).sort((a, b) => data2.books[b].at - data2.books[a].at).slice(0, 20);
+      host.storage.set(progressKey(), data2);
+    }
     host.storage.set(isolated, true);
-    if (count && req.legacy === "import") host.storage.set(progressKey(), legacy);
+    if (req.op === "claim") return updateListening({ op: "status" });
     if (req.binding !== s.binding) {
       s = { device: host.crypto.randomHex().slice(0, 32), binding: req.binding, marks: {} };
     }
@@ -10485,11 +10510,11 @@ function updateListening(req) {
     const data = progressData();
     for (const book of Object.keys(data.books)) record(s, book, data.books[book]);
   } else {
-    if (!s.enabled || req.binding !== s.binding) throw new Error("\u540C\u6B65\u8BBE\u7F6E\u5DF2\u53D8\u66F4");
+    if (s.enabled ? req.binding !== s.binding : req.op !== "save" || req.binding) throw new Error("\u540C\u6B65\u8BBE\u7F6E\u5DF2\u53D8\u66F4");
     const data = progressData();
     if (req.op === "save") {
       const { book, entry } = req;
-      record(s, book, entry);
+      if (s.enabled) record(s, book, entry);
       data.books[book] = entry;
     } else if (req.op === "merge") {
       let follow = null;
@@ -10809,10 +10834,28 @@ async function syncedTracks() {
   }
   return tracks;
 }
+async function audiobook({ user, id, finished }) {
+  if (!user || user !== listener()) throw new Error("\u542C\u4E66\u8D26\u53F7\u5DF2\u53D8\u66F4");
+  const { bookId, itemId } = parseEpisodeId(id);
+  if (!/^\d{1,24}-\d{1,24}$/.test(id)) throw new Error("\u65E0\u6548\u7684\u7EED\u542C\u70B9");
+  const cat = await withClient((c) => c.catalog(bookId));
+  if (user !== listener()) throw new Error("\u542C\u4E66\u8D26\u53F7\u5DF2\u53D8\u66F4");
+  if (cat.book?.bookId && String(cat.book.bookId) !== bookId) throw new Error("\u76EE\u5F55\u7248\u672C\u4E0D\u7B26");
+  const { chapters, book = {} } = cat;
+  const index = chapters.findIndex((ch) => String(ch.itemId) === itemId);
+  if (index < 0) return { user, missing: true };
+  catalogues.set(bookId, Promise.resolve(cat));
+  readyCatalogues.set(bookId, cat);
+  const show2 = { name: book.title || bookId, imageUrl: book.coverUrl || book.coverUrlHd, publisher: book.author };
+  const queue = chapters.map((ch) => toEpisode(bookId, ch, show2));
+  queue[0].description = showDescription(book);
+  const end = Boolean(finished && !chapters[index + 1]);
+  return { user, queue, index: finished && !end ? index + 1 : index, end, complete: Boolean(book.isFinished) };
+}
 function listening(req) {
   if (req.op !== "checkpoint" && req.op !== "resume") return updateListening(req);
   const status = updateListening({ op: "status" });
-  if (!req.user || status.user !== req.user || !status.binding || status.binding !== req.binding)
+  if (!req.user || status.user !== req.user || status.binding !== req.binding)
     throw new Error("\u542C\u4E66\u8D26\u53F7\u6216\u76EE\u5F55\u5DF2\u53D8\u66F4");
   const { bookId, itemId } = parseEpisodeId(req.id);
   const old = readProgress().books[bookId] || {};
@@ -10840,7 +10883,8 @@ function listening(req) {
   const chapter = next || chapters[index];
   const duration = next ? 0 : req.duration || audio?.duration || old.itemId === itemId && old.measured || 0;
   const tone = audio?.tone || toneSetting(bookId);
-  let position = next ? 0 : Math.max(0, req.position || 0);
+  const finished = req.reason === "finish" && !next;
+  let position = next ? 0 : Math.max(0, finished && duration || req.position || 0);
   const fallback = req.reason === "start" && !next && audio && tone !== toneSetting(bookId);
   if (fallback && old.itemId === itemId && old.measured && duration && position > 0)
     position = Math.round(position / old.measured * duration);
@@ -10850,14 +10894,16 @@ function listening(req) {
     title: chapter?.title || req.name || itemId,
     bookName: cat?.book?.title || req.album || old.bookName || bookId,
     cover: cat?.book?.coverUrl || old.cover || "",
-    intro: old.intro || "",
+    intro: cat?.book ? showDescription(cat.book) : old.intro || "",
     position,
     duration,
     measured: duration,
+    finished,
     tone,
     at: Date.now()
   };
   const answer = updateListening({ ...req, op: "save", book: bookId, entry });
+  if (req.report && !status.binding) void reportBookProgress(bookId, itemId, req.position, req.duration || audio?.duration, req.user);
   if (fallback) {
     answer.fallback = true;
     answer.position = position;
@@ -11625,12 +11671,13 @@ function catalogueOf(bookId) {
 function chaptersOf(bookId) {
   return catalogueOf(bookId).then((result) => result.chapters);
 }
-async function reportBookProgress(bookId, itemId, position, duration) {
+async function reportBookProgress(bookId, itemId, position, duration, user = listener()) {
   if (!signedIn() || !(position > 0) || !(Number(duration) > 0)) return;
   try {
     const chapters = await chaptersOf(bookId);
     if (!chapters.some((chapter) => String(chapter.itemId) === String(itemId))) return;
     if (linked()) return;
+    if (!user || user !== listener()) return;
     await reportProgress(bookId, itemId, 0, positionToReadProgress(position, duration));
   } catch {
   }
@@ -11672,6 +11719,7 @@ async function progress({ id, position }) {
 }
 export {
   account,
+  audiobook,
   browse,
   comments,
   commentsOf,
