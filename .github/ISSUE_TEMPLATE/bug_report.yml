@@ -1,0 +1,42 @@
+name: 问题反馈 / Bug report
+description: 报告番茄小说听书插件中可复现的问题。
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **这是公开的 Issue。** 请用虚构的书名和进度，不要提供账号、Cookie、音频文件、私人书架或带凭据的链接。
+  - type: input
+    id: area
+    attributes:
+      label: 涉及的功能
+      placeholder: 找书、选章、播放、下载或续听进度
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 使用环境
+      description: 操作系统、Oh MyGo Music 和插件版本，问题是否也出现在重启后
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 如何复现
+      description: 使用示例书名和章节号，描述播放、切章、暂停或继续收听的顺序。
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际发生了什么
+      description: 写出看到的现象和出现频率。附图前请遮住私人信息。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 你期望发生什么
+      placeholder: 例如重新打开播放器后应从上次暂停的位置续听。
+    validations:
+      required: true
